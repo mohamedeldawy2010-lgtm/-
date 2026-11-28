@@ -5518,22 +5518,24 @@
       inboxGroupsEl.querySelectorAll('[data-toggle-light]').forEach(btn => btn.addEventListener('click', e => {
         e.stopPropagation();
         const it = INBOX.find(x => x.id === Number(btn.dataset.toggleLight)); if (!it) return;
+        const restoreEdit = snapEdit(btn, it.id);
         if (!it.light) { it.light = true; }
         else {
           it.light = false;
           if (it.dueDate && (dayCountFull(it.dueDate, it.id) || dayLoadMins(it.dueDate, it.id) + (Number(it.mins) || 0) > DAY_CAP_MINS)) { it.light = true; showWarningToast('مينفعش تشيل «خفيفة»: اليوم ده هيعدّي الحدود'); return; }
         }
-        saveState(); render(); renderInboxInsideModal();
+        saveState(); render(); renderInboxInsideModal(); restoreEdit();
       }));
       inboxGroupsEl.querySelectorAll('[data-edit-rep]').forEach(btn => {
         btn.addEventListener('click', () => {
           const id = Number(btn.dataset.editRep);
           const item = INBOX.find(x => x.id === id);
           if (!item) return;
+          const restoreEdit = snapEdit(btn, id);
           openRepeatPicker(item.repeat, rule => {
             if (rule) { item.repeat = rule; item.repAnchor = item.dueDate || repTodayKey(); }
             else { delete item.repeat; delete item.repAnchor; }
-            saveState(); render(); renderInboxInsideModal();
+            saveState(); render(); renderInboxInsideModal(); restoreEdit();
           }, item.dueDate);
         });
       });
@@ -6449,6 +6451,22 @@
         box._u = upd;
       });
       [...EDIT_SNAP.keys()].forEach(k => { if (!live.has(k)) EDIT_SNAP.delete(k); });
+    }
+    // يحافظ على اللي اتكتب/اتغير في صندوق التعديل (ولسه متحفظش) لما حاجة فورية (خفيفة/تكرار) تعمل render
+    function snapEdit(srcBtn, id) {
+      const box = srcBtn && srcBtn.closest('.promote-box');
+      const vals = box ? [...box.querySelectorAll('input,select,textarea')].map(e => e.value) : null;
+      return () => {
+        if (!vals) return;
+        document.querySelectorAll('[data-save-inbox="' + id + '"]').forEach(b => {
+          const bx = b.closest('.promote-box'); if (!bx) return;
+          const els = [...bx.querySelectorAll('input,select,textarea')];
+          if (els.length !== vals.length) return;
+          let ch = false;
+          els.forEach((e, i) => { if (e.value !== vals[i]) { e.value = vals[i]; ch = true; } });
+          if (ch) bx.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      };
     }
     function render() { render0(); editDirtySync(); }
     (function(){ let q=false; new MutationObserver(() => { if (q) return; q=true; requestAnimationFrame(() => { q=false; try { editDirtySync(); } catch(e){} }); }).observe(document.body, {childList:true, subtree:true}); })();
