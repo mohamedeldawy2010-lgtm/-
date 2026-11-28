@@ -5911,6 +5911,7 @@
       }
     }
     let routineMirrorOpen = false;
+    let rmirView = 'today';
     let rmirSwiped = null;
     const rmirPending = {};
     function rtnToggleTimer(id) {
@@ -5979,17 +5980,25 @@
       ROUTINE_SECTIONS.filter(sc => sc.inFilter).forEach(sc => ROUTINE.forEach(it => {
         if (secOf(it).id === sc.id && rtnShownToday(it, today)) items.push(it);
       }));
-      const mins = items.reduce((a, it) => a + (Number(it.mins) || 0), 0);
+      let mins = items.reduce((a, it) => a + (Number(it.mins) || 0), 0);
+      const tmrItems = [];
+      const tmrDate = new Date(logicalToday().getTime() + 864e5); const tmrKey = toDateKey(tmrDate);
+      ROUTINE_SECTIONS.filter(sc => sc.inFilter).forEach(sc => ROUTINE.forEach(it => {
+        if (secOf(it).id === sc.id && repDueOn(Object.assign({}, it, { skipDay: null }), tmrKey)) tmrItems.push(it);
+      }));
+      const isTmr = rmirView === 'tomorrow';
+      const shown = isTmr ? tmrItems : items;
+      if (isTmr) mins = tmrItems.reduce((a, it) => a + (Number(it.mins) || 0), 0);
       box.innerHTML = `<div class="prio-group" style="margin-bottom:0;">
         <div class="prio-group-header" data-rmir-toggle="1" style="cursor:pointer; padding:11px 14px;">
-          <div class="prio-group-title"><span class="color-dot" style="background:var(--blue);"></span><span dir="ltr">Daily Routine</span></div>
-          <div class="prio-group-right" style="gap:8px;">
-            <span class="count-pill">${toAr(items.length)}${mins ? ' · ' + fmtLongTime(mins) : ''}</span>
+          <div class="prio-group-title"><span class="color-dot" style="background:var(--blue);"></span><span class="view-switch" style="gap:5px;"><button type="button" class="view-sym ${!isTmr ? 'is-active' : ''}" data-rmir-view="today" style="height:28px; padding:0 9px; font-size:12px;">Today's Routine</button><button type="button" class="view-sym ${isTmr ? 'is-active' : ''}" data-rmir-view="tomorrow" style="height:28px; padding:0 9px; font-size:12px;">Tomorrow</button></span></div>
+          <div class="prio-group-right" style="gap:4px; flex-shrink:0;;">
+            <span class="count-pill" title="${mins ? fmtLongTime(mins) : ''}">${toAr(shown.length)}</span>
             <span class="group-arrow">${routineMirrorOpen ? '▼' : '◀'}</span>
           </div>
         </div>
         ${routineMirrorOpen ? `<div class="prio-group-body">
-          ${items.length === 0 ? '<div class="empty-msg" style="padding:10px;">خلصت روتين النهارده ✓</div>' : items.map(it => {
+          ${isTmr ? (tmrItems.length === 0 ? '<div class="empty-msg" style="padding:10px;">مفيش روتين بكرة</div>' : tmrItems.map(it => `<div class="inbox-item-outer"><div class="swipe-wrap"><div class="swipe-content"><div class="unified-top"><span class="color-dot" style="background:${secOf(it).color || '#4f75ff'};"></span><div class="task-info"><span class="task-title">${escapeHtml(it.label)}</span></div><div class="row-meta">${it.repeat ? '<span title="' + repLabel(it.repeat) + '" style="font-size:12px;">🔁</span>' : ''}<span class="task-dur" dir="ltr">${Number(it.mins) || 0} min</span></div></div></div></div></div>`).join('')) : items.length === 0 ? '<div class="empty-msg" style="padding:10px;">خلصت روتين النهارده ✓</div>' : items.map(it => {
             const open = rmirSwiped === it.id;
             const rSec = typeof it.remainingSec === 'number' ? it.remainingSec : it.mins * 60;
             const durClass = it.running ? 'is-running' : (rSec === 0 ? 'is-finished' : '');
@@ -6011,6 +6020,9 @@
         </div>` : ''}
       </div>`;
       box.querySelector('[data-rmir-toggle]').addEventListener('click', () => { routineMirrorOpen = !routineMirrorOpen; renderRoutineMirror(); });
+      box.querySelectorAll('[data-rmir-view]').forEach(b => b.addEventListener('click', e => {
+        e.stopPropagation(); rmirView = b.dataset.rmirView; routineMirrorOpen = true; renderRoutineMirror();
+      }));
       // check: show it ticked/struck for ~2s (with the chance to cancel by tapping again), then log it + undo toast
       box.querySelectorAll('[data-rmir-check]').forEach(c => c.addEventListener('click', e => {
         e.stopPropagation();
