@@ -6654,7 +6654,7 @@
           <div class="prio-group-body" style="margin-bottom:10px;">
             <div class="today-summary" style="flex-direction:column; align-items:stretch; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                <span>إنجاز اليوم</span>
+                <span style="display:inline-flex; align-items:center; gap:8px;">إنجاز اليوم <button type="button" class="icon-btn" data-copy-day="1" title="انسخ إنجاز اليوم عشان تسأل AI عن أدائك" style="padding:3px 9px; font-size:14px; line-height:1.2;">📋</button></span>
                 <span>${toAr(todayCount)} ${todayCount === 1 ? 'مهمة' : 'مهام'} · ${formatTotalTimeAr(todayMins)}</span>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; opacity:0.9; border-top:1px dashed rgba(16,185,129,0.3); padding-top:5px;">
@@ -7719,6 +7719,42 @@
     });
 
     // App Refresh Button
+    function buildDayReport() {
+      const start = logicalToday(); start.setHours(DAY_START_HOUR, 0, 0, 0);
+      const startMs = start.getTime(), now = Date.now();
+      const tf = ms => { const d = new Date(ms); const h = d.getHours(); return ((h % 12) || 12) + ':' + pad2(d.getMinutes()) + (h < 12 ? ' ص' : ' م'); };
+      const done = COMPLETED.filter(c => c.completedAt >= startMs && c.completedAt <= now).sort((a, b) => a.completedAt - b.completedAt);
+      const totalMins = done.reduce((a, c) => a + (Number(c.mins) || 0), 0);
+      const key = toDateKey(logicalToday());
+      const L = [];
+      L.push('# قيّم لي يومي');
+      L.push('ده إنجازي من ' + tf(startMs) + ' (بداية يومي ' + key + ') لحد ' + tf(now) + '. اليوم عندي بيبدأ الساعة ' + DAY_START_HOUR + ' الفجر.');
+      L.push('عايزك تقولي بصراحة: إيه اللي اتنجز، رأيك في أدائي وتنظيم يومي، وإيه اللي أحسّنه بكرة.');
+      L.push('');
+      L.push('## اللي خلصته (' + done.length + ' مهمة · ' + totalMins + ' دقيقة)');
+      if (!done.length) L.push('- لسه مفيش');
+      done.forEach(c => L.push('- ' + tf(c.completedAt) + ' · ' + c.label + (c.mins > 0 ? ' (' + c.mins + ' د)' : '')));
+      const left = [];
+      INBOX.filter(i => i.dueDate === key).forEach(i => left.push('- ' + i.label + (i.mins > 0 ? ' (' + i.mins + ' د)' : '') + (i.light ? ' 🪶 خفيفة' : '') + (i.dueTime ? ' · الميعاد ' + fmt12(i.dueTime) : '')));
+      ROUTINE.filter(r => rtnShownToday(r, key)).forEach(r => left.push('- [روتين] ' + r.label + (r.mins > 0 ? ' (' + r.mins + ' د)' : '')));
+      TASKS.forEach(t => left.push('- [في الساعة الحالية] ' + t.label + ' (' + t.mins + ' د)'));
+      L.push('');
+      L.push('## لسه متعملش النهارده (' + left.length + ')');
+      if (!left.length) L.push('- مفيش');
+      left.forEach(x => L.push(x));
+      return L.join('\n');
+    }
+    document.addEventListener('click', async (ev) => {
+      const b = ev.target.closest && ev.target.closest('[data-copy-day]'); if (!b) return;
+      ev.stopPropagation(); const txt = buildDayReport();
+      const flash = (m, ok) => { b.textContent = m; b.style.color = ok ? 'var(--green)' : ''; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = '📋'; b.style.color = ''; }, 2200); };
+      try { await navigator.clipboard.writeText(txt); flash('✓', true); showInfoToast('اتنسخ إنجاز اليوم — الصقه في الـ AI'); }
+      catch (e) {
+        const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;'; document.body.appendChild(ta); ta.select();
+        let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} ta.remove();
+        if (ok) { flash('✓', true); showInfoToast('اتنسخ إنجاز اليوم — الصقه في الـ AI'); } else showWarningToast('المتصفح منع النسخ');
+      }
+    });
     document.getElementById('refresh-app-btn').addEventListener('click', () => {
       saveState();
       const base = window.location.href.split('?')[0];
