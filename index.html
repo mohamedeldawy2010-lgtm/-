@@ -7838,7 +7838,7 @@
     liveMinsInputEl.addEventListener('input', liveQmSync);
 
     // Destination of the new task: hour (default) or inbox (folder required, day optional)
-    let liveDest = 'hour', liveSec = null, liveDay = '', liveTime = '', liveRep = null;
+    let liveDest = 'hour', liveSec = null, liveDay = '', liveTime = '', liveRep = null, liveLight = false;
     const liveDestBoxEl = document.getElementById('live-dest-box');
     function hourFreeMins() {
       if (TASKS.length >= 5) return 0;
@@ -7875,11 +7875,14 @@
           <span class="max-hint">الساعة (اختياري):</span>
           <button type="button" class="keep-chip ${liveTime ? 'is-active' : ''}" id="live-dest-time">⏰ ${liveTime ? fmt12(liveTime) : 'اختار'}</button>
           <button type="button" class="keep-chip ${liveRep ? 'is-active' : ''}" id="live-dest-rep">🔁 ${liveRep ? repLabel(liveRep) : 'تكرار'}</button>
+          <button type="button" class="keep-chip ${liveLight ? 'is-active' : ''}" id="live-dest-light" title="خفيفة — مش محسوبة في حدود اليوم">🪶</button>
         </div>`;
       }
       liveDestBoxEl.innerHTML = html;
       const ti = document.getElementById('live-dest-time');
       if (ti) ti.addEventListener('click', () => openTimePicker(liveTime, v => { liveTime = v; renderLiveDest(); }, liveDay || '', 0));
+      const lb = document.getElementById('live-dest-light');
+      if (lb) lb.addEventListener('click', () => { liveLight = !liveLight; renderLiveDest(); });
       const rb = document.getElementById('live-dest-rep');
       if (rb) rb.addEventListener('click', () => openRepeatPicker(liveRep, r => { liveRep = r; renderLiveDest(); }, liveDay || null));
       liveDestBoxEl.querySelectorAll('[data-dest]').forEach(b => b.addEventListener('click', () => {
@@ -7900,7 +7903,7 @@
       if (!label) return;
       pendingLiveLabel = label;
       liveDest = hourFreeMins() > 0 ? 'hour' : 'inbox';
-      liveSec = null; liveDay = ''; liveTime = ''; liveRep = null;
+      liveSec = null; liveDay = ''; liveTime = ''; liveRep = null; liveLight = false;
       if (liveDest === 'inbox') showInfoToast('الساعة مليانة — اختار فولدر في الإنبوكس');
       renderLiveDest();
       updateLiveMinsLabel();
@@ -7922,6 +7925,7 @@
       if (liveDest === 'inbox') {
         if (!liveSec) { showWarningToast('اختار الفولدر اللي هتتضاف فيه في الإنبوكس'); return; }
         const newItem = { id: Date.now(), label: pendingLiveLabel, sectionId: liveSec, mins, remainingSec: mins * 60 };
+        if (liveLight) newItem.light = true;
         if (liveDay) {
           if (dayDiff(liveDay) < 0) { showWarningToast('التاريخ ده فات — اختار النهارده أو يوم جاي'); return; }
           if (!tryAssignDay(newItem, liveDay, mins)) return;
@@ -7950,7 +7954,7 @@
         });
       }
       pendingLiveLabel = '';
-      liveSec = null; liveDay = ''; liveTime = ''; liveRep = null;
+      liveSec = null; liveDay = ''; liveTime = ''; liveRep = null; liveLight = false;
       document.getElementById('new-title').value = '';
       liveMinsInputEl.value = '';
       livePromptEl.classList.add('hidden');
