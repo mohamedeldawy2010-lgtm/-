@@ -6017,7 +6017,7 @@
               <div class="swipe-actions">
                 <button type="button" class="timer-btn ${it.running ? 'is-stop' : ''}" data-rmir-begin="${it.id}" style="padding:6px 10px;">${it.running ? 'إيقاف' : 'بدء'}</button>
                 <button type="button" class="timer-btn" data-rmir-hour="${it.id}" style="padding:6px 10px; background:var(--text-soft);">للساعة</button>
-                <button type="button" class="icon-btn del" data-rmir-del="${it.id}" title="إلغاء الروتين ده">×</button>
+                <button type="button" class="icon-btn del" data-rmir-del="${it.id}" title="${it.repeat ? 'إلغاء النهارده بس (لها تكرار)' : 'إلغاء الروتين ده'}">×</button>
               </div>
               <div class="swipe-content" style="transform: translate3d(${open ? '164px' : '0px'}, 0, 0);"><div class="unified-top">
                 <div class="task-circle" data-rmir-check="${it.id}" title="تم">
@@ -6063,6 +6063,14 @@
         e.stopPropagation(); rmirSwiped = null;
         const id = Number(b.dataset.rmirDel);
         const idx = ROUTINE.findIndex(x => x.id === id); if (idx === -1) return;
+        if (ROUTINE[idx].repeat) {
+          // لها تكرار: × بتشيلها من النهارده بس وهترجع في معادها
+          if (ROUTINE[idx].running) { ROUTINE[idx].remainingSec = ROUTINE[idx].endAt ? Math.max(0, Math.ceil((ROUTINE[idx].endAt - Date.now()) / 1000)) : ROUTINE[idx].remainingSec; ROUTINE[idx].running = false; ROUTINE[idx].endAt = null; }
+          ROUTINE[idx].skipDay = repTodayKey();
+          saveState(); render();
+          showInfoToast('اتلغت النهارده بس 🔁 — هترجع في معادها');
+          return;
+        }
         const [removed] = ROUTINE.splice(idx, 1);
         showUndo(removed, idx, 0, 'rmir-del');
         render();
@@ -7777,8 +7785,9 @@
           if (it && it.repeat) {
             // لها تكرار: × بتخفيها النهارده بس، وهترجع في معادها
             it.skipDay = repTodayKey();
+            if (it.running) { it.remainingSec = it.endAt ? Math.max(0, Math.ceil((it.endAt - Date.now()) / 1000)) : it.remainingSec; it.running = false; it.endAt = null; }
             saveState(); render();
-            showInfoToast('اتشالت من النهارده بس 🔁 — عشان تمسحها خالص شيل التكرار الأول');
+            showInfoToast('اتلغت النهارده بس 🔁 — عشان تمسحها خالص شيل التكرار الأول');
             return;
           }
           ROUTINE = ROUTINE.filter(x => x.id !== id);
