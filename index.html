@@ -4810,6 +4810,7 @@
     function dueBadgeHtml(item0) {
       const item = (!item0.dueDate && item0.sug && item0.sug.date) ? Object.assign({}, item0, { dueDate: item0.sug.date }) : item0;
       if (!item.dueDate) {
+        if (!inboxSchedOk(item.sectionId)) return '';
         return `<button type="button" class="icon-btn" data-pick-day="${item.id}" title="حدد اليوم" style="padding:3px 8px; font-size:12px; opacity:.85; flex-shrink:0;">📅</button>`;
       }
       const { text, kind } = dueLabel(item.dueDate);
@@ -4843,6 +4844,18 @@
     }
     // ترتيب مهام الفولدر: المؤرّخة الأول بالتاريخ ثم الساعة، وغير المؤرّخة في الآخر
     const inboxSortCmp = (a, b) => (a.dueDate ? 0 : 1) - (b.dueDate ? 0 : 1) || (a.dueDate && b.dueDate ? a.dueDate.localeCompare(b.dueDate) : 0) || ((a.dueTime ? 0 : 1) - (b.dueTime ? 0 : 1)) || (a.dueTime && b.dueTime ? a.dueTime.localeCompare(b.dueTime) : 0);
+    // الفولدر المثبّت 📌 بس هو اللي ينفع يتحط لمهامه يوم/ساعة/تكرار
+    function inboxSchedOk(secId) { const sc = INBOX_SECTIONS.find(x => x.id === secId); return !sc || sc.inFilter !== false; }
+    function askOk(title, msg, okLabel, onOk) {
+      const old = document.getElementById('ask-ok'); if (old) old.remove();
+      const ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'ask-ok'; ov.style.zIndex = '420';
+      ov.innerHTML = `<div class="modal-box" style="max-width:420px;"><div class="modal-head"><h2>${title}</h2></div><div style="padding:6px 2px 12px; font-size:14px; line-height:1.7;">${msg}</div><div style="display:flex; gap:8px; justify-content:flex-start;"><button type="button" class="timer-btn" id="ask-ok-yes">${okLabel}</button><button type="button" class="icon-btn" id="ask-ok-no">إلغاء</button></div></div>`;
+      document.body.appendChild(ov);
+      ov.querySelector('#ask-ok-no').onclick = () => ov.remove();
+      ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+      ov.querySelector('#ask-ok-yes').onclick = () => { ov.remove(); onOk(); };
+    }
     function inboxPinned(it) { const sc = INBOX_SECTIONS.find(x => x.id === it.sectionId); return !sc || sc.inFilter !== false; }
     function overdueInboxItems() { const t = toDateKey(logicalToday()); return INBOX.filter(x => x.dueDate && x.dueDate < t && inboxPinned(x)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)); }
     function viewDayKey() {
@@ -5130,6 +5143,7 @@
     }
     function inboxTimeCtl(item) {
       const has = !!item.dueTime;
+      if (!has && !inboxSchedOk(item.sectionId)) return '';
       return `<button type="button" data-item-time="${item.id}" title="الساعة" dir="ltr" style="border:none; flex-shrink:0; margin:0; font-family:inherit; font-size:12px; font-weight:800; line-height:1; padding:4px 7px; border-radius:9px; background:${has ? 'var(--blue-soft)' : 'var(--item-hover)'}; color:${has ? 'var(--blue)' : 'var(--text-soft)'};">${has ? fmt12(item.dueTime) : '⏰'}</button>`;
     }
     function inboxDateCtl(item) {
@@ -5233,9 +5247,9 @@
                               <input type="text" inputmode="numeric" class="input-field input-mins" id="edit-inbox-mins-${item.id}" style="font-size:15px; padding:8px 10px; width:80px;" value="" placeholder="${item.mins > 0 ? toAr(item.mins) + ' د' : 'الوقت'}">
                               <input type="text" class="input-field" id="edit-inbox-note-${item.id}" value="${item.note || ''}" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; font-weight:400; font-size:14px; padding:7px 10px;">
                               <div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap; box-sizing:border-box; max-width:100%;">
-                                <input type="date" class="input-field" id="edit-inbox-date-${item.id}" value="${item.dueDate || ''}" title="اليوم (اختياري)" style="width:auto; flex:1 1 110px; min-width:0; max-width:100%; font-size:13px; padding:5px 7px;">
+                                ${(!inboxSchedOk(item.sectionId) && !item.dueDate) ? '<span class="max-hint" style="flex:1 1 110px;">📌 الفولدر مش مثبّت — من غير يوم أو تكرار</span>' : `<input type="date" class="input-field" id="edit-inbox-date-${item.id}" value="${item.dueDate || ''}" title="اليوم (اختياري)" style="width:auto; flex:1 1 110px; min-width:0; max-width:100%; font-size:13px; padding:5px 7px;">`}
                                 <button type="button" class="keep-chip" data-move-sec="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">📂 نقل</button>
-                                <button type="button" class="keep-chip ${item.repeat ? 'is-active' : ''}" data-edit-rep="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">🔁 ${item.repeat ? 'متكررة' : 'تكرار'}</button>
+                                ${(!inboxSchedOk(item.sectionId) && !item.repeat) ? '' : `<button type="button" class="keep-chip ${item.repeat ? 'is-active' : ''}" data-edit-rep="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">🔁 ${item.repeat ? 'متكررة' : 'تكرار'}</button>`}
                                 <button type="button" class="keep-chip ${item.light ? 'is-active' : ''}" data-toggle-light="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;" title="خفيفة — مش محسوبة في الحدود">🪶</button>
                               </div>
                               <button type="button" class="timer-btn" data-save-inbox="${item.id}">حفظ</button>
@@ -5660,12 +5674,21 @@
           const item = INBOX.find(x => x.id === id);
           if (!item) return;
           if (item.sectionId !== targetSec && !item.light && isInboxSectionFull(targetSec)) return;
-          item.sectionId = targetSec;
-          openMap[targetSec] = true;
-          openSections[targetSec] = true;
-          movingInboxId = null;
-          saveState();
-          renderInboxInsideModal();
+          const doMove = () => {
+            item.sectionId = targetSec;
+            if (!inboxSchedOk(targetSec)) { delete item.dueDate; delete item.dueTime; delete item.repeat; delete item.repAnchor; }
+            openMap[targetSec] = true;
+            openSections[targetSec] = true;
+            movingInboxId = null;
+            saveState();
+            renderInboxInsideModal();
+          };
+          if (!inboxSchedOk(targetSec) && (item.dueDate || item.dueTime || item.repeat)) {
+            const tn = (INBOX_SECTIONS.find(x => x.id === targetSec) || {}).name || '';
+            askOk('نقل بدون يوم وساعة؟', `«${tn}» فولدر مش مثبّت 📌 — المهمة هتتنقل <b>من غير اليوم والساعة والتكرار</b>. تقدر تحطهم تاني لو رجعتها لفولدر مثبّت.`, 'انقل', doMove);
+            return;
+          }
+          doMove();
         });
       });
 
@@ -7859,18 +7882,19 @@
         <button type="button" class="keep-chip ${liveDest === 'inbox' ? 'is-active' : ''}" data-dest="inbox">📥 الإنبوكس</button>
       </div>`;
       if (!hourOk && liveDest === 'inbox') html += `<span class="max-hint" style="color:var(--red);">الساعة مليانة حاليًا — هتتضاف للإنبوكس.</span>`;
+      const schedOk = !liveSec || inboxSchedOk(liveSec);
       if (liveDest === 'inbox') {
         html += `<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <span class="max-hint">الفولدر (إجباري):</span>
           ${INBOX_SECTIONS.map(sec => `<button type="button" class="keep-chip ${liveSec === sec.id ? 'is-active' : ''}" data-dest-sec="${sec.id}"><span class="color-dot" style="background:${sec.color || '#4f75ff'}; width:8px; height:8px;"></span> ${sec.name}</button>`).join('')}
         </div>
-        <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+        ${!schedOk ? `<span class="max-hint">📌 الفولدر ده مش مثبّت — من غير يوم أو ساعة أو تكرار.</span>` : `<div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
           <span class="max-hint">اليوم (اختياري):</span>
           ${weekOrderFromToday().map(wd => { const d = nextDateForWeekday(wd); const key = toDateKey(d); const sub = dayDiff(key) === 0 ? 'Today' : fmtDateEn(d); return `<button type="button" class="keep-chip ${liveDay === key ? 'is-active' : ''}" data-dest-day="${key}" style="line-height:1.35; padding:5px 9px;">${DAY_SHORT_EN[wd]}<br><span style="font-size:10.5px; opacity:.85;">${sub}</span></button>`; }).join('')}
           <input type="date" class="input-field" id="live-dest-date" value="${liveDay}" style="width:auto;">
-        </div>`;
+        </div>`}`;
       }
-      if (liveDest === 'inbox') {
+      if (liveDest === 'inbox' && schedOk) {
         html += `<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
           <span class="max-hint">الساعة (اختياري):</span>
           <button type="button" class="keep-chip ${liveTime ? 'is-active' : ''}" id="live-dest-time">⏰ ${liveTime ? fmt12(liveTime) : 'اختار'}</button>
@@ -7888,7 +7912,7 @@
       liveDestBoxEl.querySelectorAll('[data-dest]').forEach(b => b.addEventListener('click', () => {
         liveDest = b.dataset.dest; renderLiveDest(); updateLiveMinsLabel();
       }));
-      liveDestBoxEl.querySelectorAll('[data-dest-sec]').forEach(b => b.addEventListener('click', () => { liveSec = b.dataset.destSec; renderLiveDest(); }));
+      liveDestBoxEl.querySelectorAll('[data-dest-sec]').forEach(b => b.addEventListener('click', () => { liveSec = b.dataset.destSec; if (!inboxSchedOk(liveSec)) { liveDay = ''; liveTime = ''; liveRep = null; liveLight = false; } renderLiveDest(); }));
       liveDestBoxEl.querySelectorAll('[data-dest-day]').forEach(b => b.addEventListener('click', () => {
         liveDay = (liveDay === b.dataset.destDay) ? '' : b.dataset.destDay; if (!liveDay) liveTime = ''; renderLiveDest();
       }));
@@ -7925,6 +7949,7 @@
       if (liveDest === 'inbox') {
         if (!liveSec) { showWarningToast('اختار الفولدر اللي هتتضاف فيه في الإنبوكس'); return; }
         const newItem = { id: Date.now(), label: pendingLiveLabel, sectionId: liveSec, mins, remainingSec: mins * 60 };
+        if (!inboxSchedOk(liveSec)) { liveDay = ''; liveTime = ''; liveRep = null; liveLight = false; }
         if (liveLight) newItem.light = true;
         if (liveDay) {
           if (dayDiff(liveDay) < 0) { showWarningToast('التاريخ ده فات — اختار النهارده أو يوم جاي'); return; }
