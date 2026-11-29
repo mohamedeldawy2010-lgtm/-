@@ -5570,7 +5570,7 @@
             if (rule) { item.repeat = rule; item.repAnchor = item.dueDate || repTodayKey(); if (!item.dueDate && autoDateForRepeat(item)) showInfoToast('🔁 التكرار بيبدأ: ' + dueLabel(item.dueDate).text); }
             else { delete item.repeat; delete item.repAnchor; }
             saveState(); render(); renderInboxInsideModal(); restoreEdit();
-            if (item.dueDate) document.querySelectorAll('#edit-inbox-date-' + id).forEach(inp => { if (!inp.value) { inp.value = item.dueDate; inp.dispatchEvent(new Event('input', { bubbles: true })); } });
+            if (item.dueDate) document.querySelectorAll('#edit-inbox-date-' + id).forEach(inp => { if (!inp.value) { inp.value = item.dueDate; const bx = inp.closest('.promote-box'); if (bx) EDIT_SNAP.set('i' + id, [...bx.querySelectorAll('input,select,textarea')].map(e => e.value).join('\u0001')); inp.dispatchEvent(new Event('input', { bubbles: true })); } });
           }, item.dueDate);
         });
       });
@@ -6697,15 +6697,18 @@
     function snapEdit(srcBtn, id) {
       const box = srcBtn && srcBtn.closest('.promote-box');
       const vals = box ? [...box.querySelectorAll('input,select,textarea')].map(e => e.value) : null;
+      const oldSnap = EDIT_SNAP.has('i' + id) ? EDIT_SNAP.get('i' + id).split('\u0001') : null;
       return () => {
         if (!vals) return;
         document.querySelectorAll('[data-save-inbox="' + id + '"]').forEach(b => {
           const bx = b.closest('.promote-box'); if (!bx) return;
           const els = [...bx.querySelectorAll('input,select,textarea')];
           if (els.length !== vals.length) return;
-          let ch = false;
-          els.forEach((e, i) => { if (e.value !== vals[i]) { e.value = vals[i]; ch = true; } });
-          if (ch) bx.dispatchEvent(new Event('input', { bubbles: true }));
+          const fresh = els.map(e => e.value);
+          // نرجّع بس اللي المستخدم غيّره فعلًا ولسه متحفظش؛ الباقي (زي التاريخ التلقائي بعد التكرار) هو الأساس الجديد
+          els.forEach((e, i) => { if (!oldSnap || oldSnap.length !== vals.length || vals[i] !== oldSnap[i]) e.value = vals[i]; });
+          EDIT_SNAP.set('i' + id, fresh.join('\u0001'));
+          bx.dispatchEvent(new Event('input', { bubbles: true }));
         });
       };
     }
