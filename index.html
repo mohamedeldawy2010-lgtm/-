@@ -1351,6 +1351,19 @@
     .ring-btn svg { display:block; }
     .ring-label { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:var(--text); font-variant-numeric:tabular-nums; }
     .prio-group-right .count-pill { white-space:nowrap; }
+    .prio-group-right { flex-shrink:0; }
+    .prio-group-title { min-width:0; gap:7px; }
+    .view-switch { gap:5px; min-width:0; }
+    .view-switch .view-sym { padding:0 8px; font-size:12px; height:28px; }
+    .view-switch .view-feather, .view-switch .view-due { width:30px; height:30px; flex:0 0 30px; font-size:14px; }
+    .prio-group-right:has(.ring-btn) { gap:3px; }
+    .prio-group-right .ring-btn { width:30px; height:30px; }
+    .prio-group-right .ring-btn svg { width:30px; height:30px; }
+    .prio-group-right .ring-label { font-size:9.5px; }
+    .prio-group-header { padding-left:10px; padding-right:10px; }
+    .prio-group-title { gap:5px; }
+    .prio-group-header:has(.view-switch) { flex-wrap:wrap; row-gap:6px; }
+    .prio-group-header:has(.view-switch) .prio-group-right { margin-inline-start:auto; }
     .drag-handle { touch-action:pan-y; -webkit-touch-callout:none; }
     .drag-handle.holding { opacity:1; color:var(--blue); transform:scale(1.25); transition:transform .5s ease, color .5s ease; }
     /* Compact live header: Inbox · clock · Notes */
