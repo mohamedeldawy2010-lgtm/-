@@ -1341,6 +1341,8 @@
     .view-switch { display:inline-flex; gap:8px; align-items:center; }
     .view-sym { border:1.5px solid var(--border); background:transparent; color:var(--text-soft); border-radius:999px; height:32px; padding:0 14px; font-family:inherit; font-size:13px; font-weight:600; line-height:1; cursor:pointer; white-space:nowrap; transition:background .15s, color .15s, border-color .15s; }
     .view-due { width:38px; height:38px; border-radius:50%; border:2px solid var(--red); background:var(--red-soft); color:var(--red); display:inline-flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; padding:0; font-family:inherit; line-height:1; cursor:pointer; flex:0 0 38px; }
+    .view-feather { width:38px; height:38px; border-radius:50%; border:1.5px solid var(--border); background:transparent; display:inline-flex; align-items:center; justify-content:center; padding:0; font-size:17px; line-height:1; cursor:pointer; flex:0 0 38px; }
+    .view-feather.is-active { background:var(--blue); border-color:var(--blue); }
     .view-due b { font-size:14px; font-weight:800; }
     .view-due span { font-size:8px; font-weight:800; letter-spacing:.2px; }
     .view-due.is-active { background:var(--red); color:#fff; }
@@ -2782,6 +2784,7 @@
           diet: DIET,
           principles: PRINCIPLES,
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
+          lightMax: LIGHT_MAX,
           lastReset: state.lastReset
         }));
       } catch (e) {}
@@ -4827,8 +4830,26 @@
     const _dc = (state.dayCaps && typeof state.dayCaps === 'object') ? state.dayCaps : {};
     let DAY_CAP_MINS = (Number(_dc.mins) >= 30 && Number(_dc.mins) <= 1440) ? Math.round(Number(_dc.mins)) : 240;
     let DAY_CAP_COUNT = (Number(_dc.count) >= 1 && Number(_dc.count) <= 99) ? Math.round(Number(_dc.count)) : 15;
+    let LIGHT_MAX = (Number(state.lightMax) >= 1 && Number(state.lightMax) <= 999) ? Math.round(Number(state.lightMax)) : 30;
+    function lightItems() { return INBOX.filter(x => x.light); }
+    function lightFull() { return lightItems().length >= LIGHT_MAX; }
+    function openLightMaxDialog() {
+      const old = document.getElementById('lightmax-dialog'); if (old) old.remove();
+      const ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'lightmax-dialog'; ov.style.zIndex = '450';
+      ov.innerHTML = `<div class="modal-box" style="max-width:340px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>🪶</span><h2>أقصى عدد لمهام الريشة</h2></div><button type="button" class="icon-btn" id="lm-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:4px 2px;"><input type="text" inputmode="numeric" class="input-field" id="lm-inp" value="${LIGHT_MAX}" style="width:100%; font-size:16px;"><div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="lm-ok">حفظ</button><button type="button" class="icon-btn" id="lm-no">إلغاء</button></div></div></div>`;
+      document.body.appendChild(ov);
+      const close = () => ov.remove();
+      ov.querySelector('#lm-x').onclick = close; ov.querySelector('#lm-no').onclick = close;
+      ov.addEventListener('click', e => { if (e.target === ov) close(); });
+      ov.querySelector('#lm-ok').onclick = () => {
+        const v = Math.round(Number((ov.querySelector('#lm-inp').value || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
+        if (!(v >= 1 && v <= 999)) { showWarningToast('اكتب رقم من ١ لـ ٩٩٩'); return; }
+        LIGHT_MAX = v; saveState(); close(); render(); if (!inboxModal.classList.contains('hidden')) renderInboxInsideModal();
+      };
+    }
     function fmtCapHours(m) { const h = m / 60; return Number.isInteger(h) ? String(h) : h.toFixed(1).replace(/\.0$/, ''); }
-    let todayView = 'today'; // 'overdue' | 'today' | 'tomorrow'
+    let todayView = 'today'; // 'overdue' | 'today' | 'tomorrow' | 'light'
     // لو المهمة ليها تكرار ومالهاش تاريخ: التاريخ = أول يوم ينطبق عليه التكرار (النهارده لو ينطبق)، مع مراعاة حدود اليوم
     function autoDateForRepeat(item) {
       if (!item.repeat || item.dueDate) return false;
@@ -4857,7 +4878,7 @@
       ov.querySelector('#ask-ok-yes').onclick = () => { ov.remove(); onOk(); };
     }
     function inboxPinned(it) { const sc = INBOX_SECTIONS.find(x => x.id === it.sectionId); return !sc || sc.inFilter !== false; }
-    function overdueInboxItems() { const t = toDateKey(logicalToday()); return INBOX.filter(x => x.dueDate && x.dueDate < t && inboxPinned(x)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)); }
+    function overdueInboxItems() { const t = toDateKey(logicalToday()); return INBOX.filter(x => x.dueDate && x.dueDate < t && inboxPinned(x) && !x.light).sort((a, b) => a.dueDate.localeCompare(b.dueDate)); }
     function viewDayKey() {
       const d = logicalToday();
       if (todayView === 'tomorrow') d.setDate(d.getDate() + 1);
@@ -4907,6 +4928,7 @@
         apply(cnt, Math.round(hrs * 60));
       };
     }
+    function fmtMinsAr(m) { return m < 60 ? toAr(m) + ' د' : (m % 60 === 0 ? toAr(m / 60) + ' س' : toAr(Math.floor(m / 60)) + ' س ' + toAr(m % 60) + ' د'); }
     function fmtRingTime(m) {
       if (m <= 0) return toAr(0);
       if (m < 60) return toAr(m) + 'د';
@@ -5161,9 +5183,10 @@
       const todayKey = viewDayKey();
       const secList = isToday ? [{ id: TODAY_SEC_ID, name: 'Today', color: '#12a762' }] : INBOX_SECTIONS.filter(s => !onlySecId || s.id === onlySecId);
       inboxGroupsEl.innerHTML = secList.map((sec, secIdx) => {
-        const items = isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item))).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
+        const isLV = isToday && todayView === 'light';
+        const items = isLV ? lightItems().sort(inboxSortCmp) : isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item) && !item.light)).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
         const isOpen = Boolean(openMap[sec.id]);
-        const ringItems = (isToday && todayView !== 'overdue') ? INBOX.filter(item => item.dueDate === todayKey) : items;
+        const ringItems = (isToday && todayView !== 'overdue' && !isLV) ? INBOX.filter(item => item.dueDate === todayKey) : items;
         const todayMins = isToday ? ringItems.filter(x => !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0) : 0;
         const todayPct = Math.min(100, Math.round(todayMins / DAY_CAP_MINS * 100));
         return `
@@ -5172,17 +5195,18 @@
               <div class="prio-group-title">
                 ${isMirror ? '' : '<span class="drag-handle sec-drag-handle" title="اسحب لترتيب القسم">⋮⋮</span>'}
                 <span class="color-dot" style="background:${sec.color || '#4f75ff'};"></span>
-                ${isToday ? `<span class="view-switch">${(() => { const oc = overdueInboxItems().length; return (oc > 0 || todayView === 'overdue') ? `<button type="button" class="view-due ${todayView === 'overdue' ? 'is-active' : ''}" data-today-view="overdue" title="متأخرة"><b>${oc}</b><span>Due</span></button>` : ''; })()}<button type="button" class="view-sym ${todayView === 'today' ? 'is-active' : ''}" data-today-view="today">Today</button><button type="button" class="view-sym ${todayView === 'tomorrow' ? 'is-active' : ''}" data-today-view="tomorrow">Tomorrow</button></span>` : `<span>${sec.name}</span>`}
+                ${isToday ? `<span class="view-switch"><button type="button" class="view-feather ${isLV ? 'is-active' : ''}" data-today-view="light" title="مهام الريشة">🪶</button>${(() => { const oc = overdueInboxItems().length; return (oc > 0 || todayView === 'overdue') ? `<button type="button" class="view-due ${todayView === 'overdue' ? 'is-active' : ''}" data-today-view="overdue" title="متأخرة"><b>${oc}</b><span>Due</span></button>` : ''; })()}<button type="button" class="view-sym ${todayView === 'today' ? 'is-active' : ''}" data-today-view="today">Today</button><button type="button" class="view-sym ${todayView === 'tomorrow' ? 'is-active' : ''}" data-today-view="tomorrow">Tomorrow</button></span>` : `<span>${sec.name}</span>`}
               </div>
               <div class="prio-group-right" style="gap:8px;">
                 ${isToday ? '' : `<button type="button" class="gear-btn" data-isec-pin="${sec.id}" title="${sec.inFilter !== false ? 'مهام الفولدر ده بتظهر في Today — اضغط للإخفاء' : 'مهام الفولدر ده مخفية من Today — اضغط للإظهار'}" style="padding:2px 7px; ${sec.inFilter !== false ? 'background:var(--blue-soft); color:var(--blue);' : 'opacity:.55;'}">📌</button><button type="button" class="gear-btn" data-add-in-sec="${sec.id}" title="إضافة مهمة في هذا القسم" style="font-weight:800; padding:2px 8px;">+</button>`}
-                ${isToday ? (todayView === 'overdue' ? `<span class="count-pill" style="color:var(--red);">${toAr(items.length)}</span>` : ringHtml('count', toAr(ringItems.filter(x => !x.light).length), ringItems.filter(x => !x.light).length / DAY_CAP_COUNT) + ringHtml('time', fmtRingTime(todayMins), todayMins / DAY_CAP_MINS)) : `<span class="count-pill">${(sec.maxTasks > 0 ? `${toAr(items.filter(x => !x.light).length)}/${toAr(sec.maxTasks)}` : toAr(items.length))}</span>`}
+                ${isToday ? (isLV ? `<span class="count-pill" style="${items.length > LIGHT_MAX ? 'color:var(--red);' : ''}">${toAr(items.length)}/${toAr(LIGHT_MAX)}</span>` : todayView === 'overdue' ? `<span class="count-pill" style="color:var(--red);">${toAr(items.length)}</span>` : ringHtml('count', toAr(ringItems.filter(x => !x.light).length), ringItems.filter(x => !x.light).length / DAY_CAP_COUNT) + ringHtml('time', fmtRingTime(todayMins), todayMins / DAY_CAP_MINS)) : `<span class="count-pill">${(sec.maxTasks > 0 ? `${toAr(items.filter(x => !x.light).length)}/${toAr(sec.maxTasks)}` : toAr(items.length))}</span>`}
                 <span class="group-arrow">${isOpen ? '▼' : '◀'}</span>
               </div>
             </div>
             ${isOpen ? `
               <div class="prio-group-body">
-                ${isToday && todayView !== 'overdue' && items.length > 0 ? `
+                ${isLV ? `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:2px 2px 8px;"><span class="max-hint" style="font-weight:800; color:${items.length > LIGHT_MAX ? 'var(--red)' : 'var(--text-soft)'};">🪶 ${toAr(items.length)} مهمة · ${fmtMinsAr(items.reduce((sm, x) => sm + (Number(x.mins) || 0), 0))} · الحد ${toAr(LIGHT_MAX)}</span><button type="button" class="gear-btn" data-light-max="1" title="أقصى عدد لمهام الريشة" style="padding:2px 8px;">⚙</button></div>` : ''}
+                ${isToday && todayView !== 'overdue' && !isLV && items.length > 0 ? `
                   <div style="height:5px; border-radius:999px; background:var(--item-hover); overflow:hidden;"><div style="height:100%; width:${todayPct}%; background:${todayPct >= 100 ? 'var(--red)' : 'var(--blue)'};"></div></div>
                 ` : ''}
                 ${addingToInboxSecId === sec.id ? `
@@ -5205,7 +5229,7 @@
                   </div>
                 ` : ''}
                 ${items.length === 0
-                  ? (isToday ? (todayView === 'overdue' ? `<div class="empty-msg" style="padding:10px;">مفيش مهام متأخرة ✓</div>` : '') + (todayView === 'overdue' ? '' : `<div class="empty-msg" style="padding:10px;">مفيش مهام ليها ${todayView === 'tomorrow' ? 'بكرة' : 'النهارده'} — حدد يوم لأي مهمة في الانبوكس وهتظهر هنا لوحدها.</div>`) : '<div class="empty-msg" style="padding:10px;">لا توجد مهام في هذا القسم بعد.</div>')
+                  ? (isToday ? (isLV ? `<div class="empty-msg" style="padding:10px;">مفيش مهام ريشة 🪶 — اضغط 🪶 على أي مهمة وهتظهر هنا.</div>` : '') + (isLV ? '' : (todayView === 'overdue' ? `<div class="empty-msg" style="padding:10px;">مفيش مهام متأخرة ✓</div>` : '') + (todayView === 'overdue' ? '' : `<div class="empty-msg" style="padding:10px;">مفيش مهام ليها ${todayView === 'tomorrow' ? 'بكرة' : 'النهارده'} — حدد يوم لأي مهمة في الانبوكس وهتظهر هنا لوحدها.</div>`)) : '<div class="empty-msg" style="padding:10px;">لا توجد مهام في هذا القسم بعد.</div>')
                   : items.map((item, idx) => {
                       const isSwiped = swipedInboxId === item.id;
                       return `
@@ -5218,7 +5242,7 @@
                             </div>
                             <div class="swipe-content" style="transform: translate3d(${isSwiped ? '164px' : '0px'}, 0, 0);">
                               <div class="unified-top">
-                                <span class="drag-handle inbox-task-drag-handle" title="اسحب للترتيب">⋮⋮</span>
+                                ${isLV ? '' : '<span class="drag-handle inbox-task-drag-handle" title="اسحب للترتيب">⋮⋮</span>'}
                                 <span class="color-dot color-dot-clickable" style="background:${(isToday ? (INBOX_SECTIONS.find(s => s.id === item.sectionId) || INBOX_SECTIONS[0]) : sec).color || '#4f75ff'};" data-move-sec="${item.id}" title="نقل لقسم آخر"></span>
                                 <div class="task-info" data-edit-inbox="${item.id}" style="cursor:pointer;" title="اضغط لتعديل الاسم أو الوقت">
                                   <span class="task-title">${item.label}</span>
@@ -5226,7 +5250,7 @@
                                 <div class="row-meta">
                                   ${item.mins > 0 ? `<span class="task-dur" dir="ltr">${item.mins} min</span>` : ''}
                                   ${inboxTimeCtl(item)}${item.light ? '<span title="خفيفة — مش محسوبة في الحدود" style="font-size:13px;">🪶</span>' : ''}${item.repeat ? `<span title="${repLabel(item.repeat)}" style="font-size:13px;">🔁</span>` : ''}
-                                  ${isToday ? (todayView === 'overdue' ? inboxOverdueDateCtl(item) : '') : dueBadgeHtml(item)}
+                                  ${isToday ? (isLV ? dueBadgeHtml(item) : todayView === 'overdue' ? inboxOverdueDateCtl(item) : '') : dueBadgeHtml(item)}
                                 </div>
                               </div>
                               ${item.note ? `<div class="task-note" style="padding-right:34px;">${item.note}</div>` : ''}
@@ -5567,7 +5591,7 @@
         e.stopPropagation();
         const it = INBOX.find(x => x.id === Number(btn.dataset.toggleLight)); if (!it) return;
         const restoreEdit = snapEdit(btn, it.id);
-        if (!it.light) { it.light = true; }
+        if (!it.light) { if (lightFull()) { showWarningToast('وصلت للحد الأقصى لمهام الريشة (' + toAr(LIGHT_MAX) + ') — غيّره من ⚙ جوه تبويب 🪶'); return; } it.light = true; }
         else {
           it.light = false;
           if (it.dueDate && (dayCountFull(it.dueDate, it.id) || dayLoadMins(it.dueDate, it.id) + (Number(it.mins) || 0) > DAY_CAP_MINS)) { it.light = true; showWarningToast('مينفعش تشيل «خفيفة»: اليوم ده هيعدّي الحدود'); return; }
@@ -5746,6 +5770,7 @@
         });
       });
 
+      inboxGroupsEl.querySelectorAll('[data-light-max]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openLightMaxDialog(); }));
       inboxGroupsEl.querySelectorAll('[data-ring]').forEach(btn => {
         btn.addEventListener('click', e => {
           e.stopPropagation();
@@ -7950,7 +7975,7 @@
         if (!liveSec) { showWarningToast('اختار الفولدر اللي هتتضاف فيه في الإنبوكس'); return; }
         const newItem = { id: Date.now(), label: pendingLiveLabel, sectionId: liveSec, mins, remainingSec: mins * 60 };
         if (!inboxSchedOk(liveSec)) { liveDay = ''; liveTime = ''; liveRep = null; liveLight = false; }
-        if (liveLight) newItem.light = true;
+        if (liveLight) { if (lightFull()) { showWarningToast('وصلت للحد الأقصى لمهام الريشة (' + toAr(LIGHT_MAX) + ')'); return; } newItem.light = true; }
         if (liveDay) {
           if (dayDiff(liveDay) < 0) { showWarningToast('التاريخ ده فات — اختار النهارده أو يوم جاي'); return; }
           if (!tryAssignDay(newItem, liveDay, mins)) return;
