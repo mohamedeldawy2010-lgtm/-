@@ -6711,12 +6711,12 @@
           </div>`;
         }).join('');
         const more = `<button type="button" class="keep-chip" id="diet-showall" style="align-self:flex-start; padding:8px 14px;">${dietShowAll ? '▲ إخفاء باقي الأيام' : '▼ إظهار باقي الأيام'}</button>`;
-        body = `<div class="prio-group-body">${dietFastHtml()}<div class="max-hint" style="white-space:normal;">الأهداف الأسبوعية — اضغط على أي واحد لتعديل الحد</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${lims}</div>${rows}${more}</div>`;
+        body = `<div class="prio-group-body"><div class="max-hint" style="white-space:normal;">الأهداف الأسبوعية — اضغط على أي واحد لتعديل الحد</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${lims}</div>${rows}${more}</div>`;
       }
       box.innerHTML = `<div class="prio-group-header" id="diet-toggle" style="cursor:pointer;">
           <div class="prio-group-title"><span class="color-dot" style="background:#d97706;"></span><span>🍽️ المعدة بيت الداء</span></div>
           <div class="prio-group-right"><span class="count-pill" dir="rtl" style="font-size:11px;">${sum}</span><span class="group-arrow">${dietOpen ? '▼' : '◀'}</span></div>
-        </div>${body}`;
+        </div><div class="prio-group-body" id="diet-fast-wrap" style="padding-top:6px; padding-bottom:${dietOpen ? '0' : ''};">${dietFastHtml()}</div>${body}`;
       box.querySelector('#diet-toggle').addEventListener('click', () => { dietOpen = !dietOpen; if (!dietOpen) { dietEditDay = null; dietDraft = null; } renderDiet(); });
       const q = (sel, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); fn(el); }));
       q('[data-fast-log]', () => { fastLogOpen = !fastLogOpen; renderDiet(); });
@@ -7070,7 +7070,7 @@
                       const notDue = !item.doneToday && !repDueOn(item, rtnTodayKey);
                       return `
                         <div class="inbox-item-outer" ${notDue ? 'style="opacity:.5;"' : ''}>
-                          <div class="swipe-wrap ${item.doneToday ? 'is-completing' : ''}" data-rtn-swipe-id="${item.id}">
+                          <div class="swipe-wrap ${(item.doneToday || rmirPending[item.id]) ? 'is-completing' : ''}" data-rtn-swipe-id="${item.id}">
                             <div class="swipe-actions">
                               <button type="button" class="timer-btn ${item.running ? 'is-stop' : ''}" data-rtn-timer="${item.id}" style="padding:6px 10px;">${item.running ? 'إيقاف' : 'بدء'}</button>
                               <button type="button" class="timer-btn" data-use-routine="${item.id}" style="padding:6px 10px; background:var(--text-soft);">للساعة</button>
@@ -7766,7 +7766,21 @@
       routineListEl.querySelectorAll('[data-check-routine]').forEach(circle => {
         circle.addEventListener('click', e => {
           e.stopPropagation();
-          toggleRoutineDone(Number(circle.dataset.checkRoutine));
+          const id = Number(circle.dataset.checkRoutine);
+          const it0 = ROUTINE.find(x => x.id === id); if (!it0) return;
+          // إلغاء التعليم: لو كانت مستنية، أو لو كانت متعلّمة خلاص → رجوع فوري
+          if (rmirPending[id]) { clearTimeout(rmirPending[id]); delete rmirPending[id]; render(); return; }
+          if (it0.doneToday) { toggleRoutineDone(id); render(); return; }
+          // تعليم: تفضل مشطوب ~ثانيتين (تقدر تلغيه بلمسة تانية) وبعدها تتسجّل وتظهر «تراجع»
+          if (it0.running) { it0.remainingSec = it0.endAt ? Math.max(0, Math.ceil((it0.endAt - Date.now()) / 1000)) : it0.remainingSec; it0.running = false; it0.endAt = null; }
+          rmirPending[id] = setTimeout(() => {
+            delete rmirPending[id];
+            const cur = ROUTINE.find(x => x.id === id);
+            if (!cur || cur.doneToday) { render(); return; }
+            toggleRoutineDone(id);
+            showUndo({ id }, 0, 0, 'rmir');
+            render();
+          }, 1800);
           render();
         });
       });
