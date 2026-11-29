@@ -5715,11 +5715,11 @@
           const doMove = () => {
             item.sectionId = targetSec;
             if (!inboxSchedOk(targetSec)) { delete item.dueDate; delete item.dueTime; delete item.repeat; delete item.repAnchor; }
-            openMap[targetSec] = true;
-            openSections[targetSec] = true;
             movingInboxId = null;
             saveState();
+            render();
             renderInboxInsideModal();
+            showInfoToast('اتنقلت لـ «' + ((INBOX_SECTIONS.find(x => x.id === targetSec) || {}).name || '') + '» ✓');
           };
           if (!inboxSchedOk(targetSec) && (item.dueDate || item.dueTime || item.repeat)) {
             const tn = (INBOX_SECTIONS.find(x => x.id === targetSec) || {}).name || '';
@@ -6277,7 +6277,7 @@
       L.push(`اليوم عندي: ${today} (اليوم بيبدأ الساعة 3 الفجر).`);
       L.push('');
       L.push('## قواعدي (التزم بيها)');
-      L.push(`- كل مهمة لازم لها مدة بالدقايق (mins) من 5 لـ 60.`);
+      L.push(`- كل مهمة لازم لها مدة بالدقايق (mins) من 5 لحد ${DAY_CAP_MINS} — ومفيش مشكلة لو المهمة أطول من ساعة، اكتب مدتها الحقيقية.`);
       L.push(`- اليوم الواحد: أقصى ${DAY_CAP_COUNT} مهمة وأقصى ${Math.floor(DAY_CAP_MINS / 60)} ساعات (${DAY_CAP_MINS} دقيقة) إجمالي مدد.`);
       L.push('- date اختياري: لو مفيش تاريخ مناسب خليه "" .');
       L.push('- time: ميعاد بداية المهمة بنظام 24 ساعة "HH:MM" (مثلاً "16:15" مش "4:15"). ده حقل لوحده — ممنوع تكتب الميعاد أو "من .. إلى .." جوه note. لو مفيش ميعاد محدد خليه "". المدة بتتحط في mins بس.');
@@ -6337,7 +6337,7 @@
         let n = 0, late = 0; const touched = {};
         rows.forEach((o, i) => {
           const label = String(o.title || o.label || o.name || '').trim(); if (!label) return;
-          const m = Math.min(60, parseMins(String(o.mins == null ? '' : o.mins)));
+          const m = Math.min(DAY_CAP_MINS, parseMins(String(o.mins == null ? '' : o.mins)));
           const date = /^\d{4}-\d{2}-\d{2}$/.test(String(o.date || '').trim()) ? String(o.date).trim() : '';
           const folder = String(o.folder || '').trim();
           const it = { id: Date.now() + i, label, sectionId: d.id };
@@ -6355,7 +6355,7 @@
               if (h2 < 7 || h2 < (+rg[1])) h2 += 12;
               if (h1 < 24 && +rg[2] < 60) {
                 time = pad2(h1) + ':' + rg[2];
-                if (!(m > 0)) { const diff = (h2 * 60 + +rg[4]) - (h1 * 60 + +rg[2]); if (diff > 0 && diff <= 60) { it.mins = diff; it.remainingSec = diff * 60; } }
+                if (!(m > 0)) { const diff = (h2 * 60 + +rg[4]) - (h1 * 60 + +rg[2]); if (diff > 0 && diff <= DAY_CAP_MINS) { it.mins = diff; it.remainingSec = diff * 60; } }
                 note = note.replace(rg[0], '').replace(/^[\s·\-–—،,]+|[\s·\-–—،,]+$/g, '');
               }
             }
