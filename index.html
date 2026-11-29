@@ -4828,6 +4828,21 @@
     let DAY_CAP_COUNT = (Number(_dc.count) >= 1 && Number(_dc.count) <= 99) ? Math.round(Number(_dc.count)) : 15;
     function fmtCapHours(m) { const h = m / 60; return Number.isInteger(h) ? String(h) : h.toFixed(1).replace(/\.0$/, ''); }
     let todayView = 'today'; // 'overdue' | 'today' | 'tomorrow'
+    // لو المهمة ليها تكرار ومالهاش تاريخ: التاريخ = أول يوم ينطبق عليه التكرار (النهارده لو ينطبق)، مع مراعاة حدود اليوم
+    function autoDateForRepeat(item) {
+      if (!item.repeat || item.dueDate) return false;
+      const start = logicalToday(), anchor = item.repAnchor || toDateKey(start);
+      const m = Number(item.mins) || 0;
+      for (let d = 0; d < 800; d++) {
+        const key = toDateKey(new Date(start.getFullYear(), start.getMonth(), start.getDate() + d));
+        if (!repOccursOn(item.repeat, key, anchor)) continue;
+        if (item.light || m > 0) { if (dayCountFull(key, item.id) && !item.light) continue; if (!item.light && dayLoadMins(key, item.id) + m > DAY_CAP_MINS) continue; }
+        item.dueDate = key; return true;
+      }
+      return false;
+    }
+    // ترتيب مهام الفولدر: المؤرّخة الأول بالتاريخ ثم الساعة، وغير المؤرّخة في الآخر
+    const inboxSortCmp = (a, b) => (a.dueDate ? 0 : 1) - (b.dueDate ? 0 : 1) || (a.dueDate && b.dueDate ? a.dueDate.localeCompare(b.dueDate) : 0) || ((a.dueTime ? 0 : 1) - (b.dueTime ? 0 : 1)) || (a.dueTime && b.dueTime ? a.dueTime.localeCompare(b.dueTime) : 0);
     function inboxPinned(it) { const sc = INBOX_SECTIONS.find(x => x.id === it.sectionId); return !sc || sc.inFilter !== false; }
     function overdueInboxItems() { const t = toDateKey(logicalToday()); return INBOX.filter(x => x.dueDate && x.dueDate < t && inboxPinned(x)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)); }
     function viewDayKey() {
@@ -5132,7 +5147,7 @@
       const todayKey = viewDayKey();
       const secList = isToday ? [{ id: TODAY_SEC_ID, name: 'Today', color: '#12a762' }] : INBOX_SECTIONS.filter(s => !onlySecId || s.id === onlySecId);
       inboxGroupsEl.innerHTML = secList.map((sec, secIdx) => {
-        const items = isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item))).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id);
+        const items = isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item))).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
         const isOpen = Boolean(openMap[sec.id]);
         const ringItems = (isToday && todayView !== 'overdue') ? INBOX.filter(item => item.dueDate === todayKey) : items;
         const todayMins = isToday ? ringItems.filter(x => !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0) : 0;
@@ -5299,11 +5314,11 @@
             }
             const secIndices = INBOX.map((x, idx) => ((x.sectionId || INBOX_SECTIONS[0].id) === secId ? idx : -1)).filter(idx => idx !== -1);
             if (from < secIndices.length && to < secIndices.length) {
-              const idxA = secIndices[from];
-              const idxB = secIndices[to];
-              const tmp = INBOX[idxA];
-              INBOX[idxA] = INBOX[idxB];
-              INBOX[idxB] = tmp;
+              // نفس الترتيب المعروض (بالتاريخ)، والسحب بيغيّر الترتيب جوه نفس اليوم/الساعة بس
+              const disp = secIndices.map(i => INBOX[i]).sort(inboxSortCmp);
+              const [mv] = disp.splice(from, 1);
+              disp.splice(to, 0, mv);
+              secIndices.forEach((slot, i) => { INBOX[slot] = disp[i]; });
             }
           },
           () => {
@@ -5552,9 +5567,10 @@
           if (!item) return;
           const restoreEdit = snapEdit(btn, id);
           openRepeatPicker(item.repeat, rule => {
-            if (rule) { item.repeat = rule; item.repAnchor = item.dueDate || repTodayKey(); }
+            if (rule) { item.repeat = rule; item.repAnchor = item.dueDate || repTodayKey(); if (!item.dueDate && autoDateForRepeat(item)) showInfoToast('🔁 التكرار بيبدأ: ' + dueLabel(item.dueDate).text); }
             else { delete item.repeat; delete item.repAnchor; }
             saveState(); render(); renderInboxInsideModal(); restoreEdit();
+            if (item.dueDate) document.querySelectorAll('#edit-inbox-date-' + id).forEach(inp => { if (!inp.value) { inp.value = item.dueDate; inp.dispatchEvent(new Event('input', { bubbles: true })); } });
           }, item.dueDate);
         });
       });
@@ -7908,11 +7924,11 @@
           if (!tryAssignDay(newItem, liveDay, mins)) return;
         }
         if (liveTime) newItem.dueTime = liveTime;
-        if (liveRep) { newItem.repeat = liveRep; newItem.repAnchor = liveDay || repTodayKey(); }
+        if (liveRep) { newItem.repeat = liveRep; newItem.repAnchor = liveDay || repTodayKey(); if (!liveDay) autoDateForRepeat(newItem); }
         INBOX.unshift(newItem);
         openSections[liveSec] = true;
         const secName = (INBOX_SECTIONS.find(x => x.id === liveSec) || {}).name || '';
-        showInfoToast(`اتضافت للإنبوكس — ${secName}${liveDay ? ' · ' + dueLabel(liveDay).text : ''}`);
+        { const dk = liveDay || newItem.dueDate; showInfoToast(`اتضافت للإنبوكس — ${secName}${dk ? ' · ' + dueLabel(dk).text : ''}${(!liveDay && newItem.dueDate) ? ' (أول تكرار)' : ''}`); }
         saveState();
       } else {
         if (TASKS.length >= 5) { showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)'); return; }
