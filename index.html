@@ -5238,7 +5238,7 @@
                             <div class="swipe-actions">
                               <button type="button" class="timer-btn" data-done-inbox="${item.id}" title="تم — تتسجل في المكتملة" style="padding:6px 10px; background:var(--green);">✓ تم</button>
                               <button type="button" class="timer-btn" data-promote="${item.id}" style="padding:6px 10px;">للساعة</button>
-                              <button type="button" class="icon-btn del" data-del-inbox="${item.id}" title="حذف">×</button>
+                              <button type="button" class="icon-btn del" data-del-inbox="${item.id}" title="${item.repeat ? 'إلغاء المرة دي بس (لها تكرار)' : 'حذف'}">×</button>
                             </div>
                             <div class="swipe-content" style="transform: translate3d(${isSwiped ? '164px' : '0px'}, 0, 0);">
                               <div class="unified-top">
@@ -5874,6 +5874,20 @@
       inboxGroupsEl.querySelectorAll('[data-del-inbox]').forEach(btn => {
         btn.addEventListener('click', () => {
           const id = Number(btn.dataset.delInbox);
+          const itr = INBOX.find(x => x.id === id);
+          if (itr && itr.repeat) {
+            // لها تكرار: × بتلغي المرة دي بس وتنقلها للمرة الجاية؛ المسح الكامل بعد شيل التكرار
+            const today = repTodayKey();
+            const base = (itr.dueDate && itr.dueDate > today) ? itr.dueDate : (itr.dueDate && itr.dueDate === today ? today : today);
+            const anchor = itr.repAnchor || itr.dueDate || today;
+            const nd = repAfter(itr.repeat, base, anchor);
+            itr.dueDate = nd; if (itr.repeat.mode === 'completion') itr.repAnchor = nd;
+            delete itr.todayRank; delete itr.running; delete itr.endAt;
+            swipedInboxId = null;
+            showInfoToast('اتلغت المرة دي بس 🔁 — المرة الجاية: ' + dueLabel(nd).text + ' · عشان تمسحها خالص شيل التكرار الأول');
+            saveState(); render(); renderInboxInsideModal();
+            return;
+          }
           INBOX = INBOX.filter(x => x.id !== id);
           saveState();
           render();
