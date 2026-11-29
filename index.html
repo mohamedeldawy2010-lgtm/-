@@ -2701,6 +2701,9 @@
     const DIET_DEFAULT_LIMITS = { coffee: 5, carb: 4, bf: 4, late: 3, sport: 3 };
     let DIET = (state.diet && typeof state.diet === 'object') ? state.diet : {};
     if (!DIET.plan || typeof DIET.plan !== 'object') DIET.plan = {};
+    if (!Array.isArray(DIET.fasts)) DIET.fasts = [];
+    if (!DIET.fast || typeof DIET.fast.start !== 'number') DIET.fast = null;
+    DIET.fasts = DIET.fasts.filter(f => f && typeof f.end === 'number' && f.end >= Date.now() - 30 * 864e5);
     DIET.limits = Object.assign({}, DIET_DEFAULT_LIMITS, DIET.limits || {});
     let JUMUA_STATE = (state.jumua && typeof state.jumua === 'object') ? state.jumua : { week: '', done: {}, sal: 0 };
     let QURAN = Object.assign({ page: 1, acc: 0, sacc: 0, sFrom: 1, sTo: 1, sCount: 0, run: null, khatmat: 0 }, (state.quran && typeof state.quran === 'object') ? state.quran : {});
@@ -6451,12 +6454,14 @@
     // ===== المعدة بيت الداء — خطة أسبوعية بحدود (targets) =====
     const DIET_DAYS = [ [6, 'السبت'], [0, 'الأحد'], [1, 'الاثنين'], [2, 'الثلاثاء'], [3, 'الأربعاء'], [4, 'الخميس'], [5, 'الجمعة'] ];
     const DIET_BF = { yes: '🍳 فطار', none: '🚫 مفيش فطار', late: '⏰ فطار متأخر (+12)' };
-    const DIET_LIM_META = { coffee: ['☕', 'قهوة'], carb: ['🍚', 'غدا بكارب'], bf: ['🍳', 'فطار'], late: ['⏰', 'فطار متأخر (أوماد)'], sport: ['🏃', 'رياضة'] };
+    const DIET_THEMES = { carb: ['🍚', 'كربوهيدرات'], nocarb: ['🥗', 'بدون كربوهيدرات'], nomeat: ['🥩', 'بدون لحم'], nochicken: ['🍗', 'بدون فراخ'], nofat: ['🥑', 'بدون دهون'] };
+    const DIET_THEME_ORDER = ['carb', 'nocarb', 'nomeat', 'nochicken', 'nofat'];
+    const DIET_LIM_META = { coffee: ['☕', 'قهوة'], carb: ['🍚', 'كربوهيدرات'], bf: ['🍳', 'فطار'], late: ['⏰', 'فطار متأخر (أوماد)'], sport: ['🏃', 'رياضة'] };
     let dietOpen = false, dietShowAll = false, dietEditDay = null, dietDraft = null;
-    function dietDay(d) { if (dietEditDay === d && dietDraft) return dietDraft; const x = DIET.plan[d] || {}; return { coffee: !!x.coffee, bf: x.bf || 'none', carb: !!x.carb, dinner: x.dinner !== false, sport: !!x.sport }; }
+    function dietDay(d) { if (dietEditDay === d && dietDraft) return dietDraft; const x = DIET.plan[d] || {}; return { coffee: !!x.coffee, bf: x.bf || 'none', theme: x.theme || (x.carb ? 'carb' : 'nocarb'), dinner: x.dinner !== false, sport: !!x.sport, note: x.note || '' }; }
     function dietUsed() {
       const u = { coffee: 0, carb: 0, bf: 0, late: 0, sport: 0 };
-      DIET_DAYS.forEach(([d]) => { const x = dietDay(d); if (x.coffee) u.coffee++; if (x.carb) u.carb++; if (x.bf === 'yes') u.bf++; if (x.bf === 'late') u.late++; if (x.sport) u.sport++; });
+      DIET_DAYS.forEach(([d]) => { const x = dietDay(d); if (x.coffee) u.coffee++; if (x.theme === 'carb') u.carb++; if (x.bf === 'yes') u.bf++; if (x.bf === 'late') u.late++; if (x.sport) u.sport++; });
       return u;
     }
     // تعديل المسودة فقط (مش بيتحفظ غير لما تدوس تأكيد)
@@ -6464,7 +6469,7 @@
       const cur = dietDraft, nxt = Object.assign({}, cur, patch);
       let k = null;
       if (nxt.coffee && !cur.coffee) k = 'coffee';
-      else if (nxt.carb && !cur.carb) k = 'carb';
+      else if (nxt.theme === 'carb' && cur.theme !== 'carb') k = 'carb';
       else if (nxt.bf !== cur.bf && (nxt.bf === 'yes' || nxt.bf === 'late')) k = nxt.bf === 'yes' ? 'bf' : 'late';
       if (k) {
         const used = dietUsed()[k], lim = DIET.limits[k];
@@ -6490,11 +6495,86 @@
       ov.querySelector('#dl-x').onclick = close; ov.addEventListener('click', e => { if (e.target === ov) close(); });
       ov.querySelector('#dl-ok').onclick = () => { DIET.limits[k] = v; saveState(); close(); renderDiet(); };
     }
+
+    // ----- عداد الصيام (مستقل عن الأيام) -----
+    const DIET_DAYNAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    function fastDur(ms) { const m = Math.max(0, Math.floor(ms / 60000)); return toAr(Math.floor(m / 60)) + ' س ' + toAr(m % 60) + ' د'; }
+    function fastWhen(ms) {
+      const d = new Date(ms), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+      const diff = Math.round((t0 - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+      const nm = diff === 0 ? 'النهارده' : diff === 1 ? 'امبارح' : DIET_DAYNAMES[d.getDay()] + ' ' + fastDateAr(d);
+      const h = d.getHours(); return nm + ' ' + toAr((h % 12) || 12) + ':' + toAr(pad2(d.getMinutes())) + (h < 12 ? ' ص' : ' م');
+    }
+    function fastClock(ms) { const t = Math.max(0, Math.floor(ms / 1000)); return toAr(pad2(Math.floor(t / 3600))) + ':' + toAr(pad2(Math.floor((t % 3600) / 60))) + ':' + toAr(pad2(t % 60)); }
+    const DIET_MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    const fastDateAr = d => toAr(d.getDate()) + ' ' + DIET_MONTHS_AR[d.getMonth()];
+    function fastStamp(ms) { const d = new Date(ms), h = d.getHours(); return DIET_DAYNAMES[d.getDay()] + ' ' + fastDateAr(d) + ' - ' + toAr((h % 12) || 12) + ':' + toAr(pad2(d.getMinutes())) + (h < 12 ? ' ص' : ' م'); }
+    let fastLogOpen = false;
+    function dietFastHtml() {
+      const f = DIET.fast, last = DIET.fasts[DIET.fasts.length - 1];
+      let txt;
+      if (f) txt = `<div style="font-size:13px; color:var(--text-soft);">🌙 صايم من ${fastWhen(f.start)}</div><div id="fast-elapsed" data-since="${f.start}" dir="ltr" style="font-size:24px; font-weight:800; color:var(--blue); letter-spacing:.5px; line-height:1.3; font-variant-numeric:tabular-nums;">${fastClock(Date.now() - f.start)}</div>`;
+      else if (last) txt = `<div style="font-size:13px; color:var(--text-soft);">🍽️ وقت الأكل — من ${fastWhen(last.end)}</div><div id="fast-elapsed" data-since="${last.end}" dir="ltr" style="font-size:24px; font-weight:800; color:var(--green); letter-spacing:.5px; line-height:1.3; font-variant-numeric:tabular-nums;">${fastClock(Date.now() - last.end)}</div><div style="color:var(--muted); font-size:12px;">آخر صيام: ${fastDur(last.end - last.start)}</div>`;
+      else txt = '<div style="font-size:14px; font-weight:700;">⏱ مفيش صيام متسجل لسه</div>';
+      const hist = DIET.fasts.slice().reverse();
+      const log = fastLogOpen ? `<div style="display:flex; flex-direction:column; gap:6px;">${hist.length ? hist.map(h => `<div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 11px; display:flex; flex-direction:column; gap:2px;"><div style="font-size:13px; font-weight:800; color:var(--blue);">${fastDur(h.end - h.start)}</div><div style="font-size:12px; color:var(--text-soft); line-height:1.6;">من ${fastStamp(h.start)}</div><div style="font-size:12px; color:var(--text-soft); line-height:1.6;">إلى ${fastStamp(h.end)}</div></div>`).join('') : '<div class="max-hint">مفيش صيام متسجل في آخر ٣٠ يوم</div>'}</div>` : '';
+      const main = f
+        ? `<button type="button" class="keep-chip" data-fast-end="1" style="padding:7px 14px; font-size:13px; font-weight:800; background:var(--red); border-color:var(--red); color:#fff;">⏹ أنهِ صيام</button>`
+        : `<button type="button" class="keep-chip" data-fast-start="1" style="padding:7px 14px; font-size:13px; font-weight:800; background:var(--green); border-color:var(--green); color:#fff;">▶ ابدأ صيام</button>`;
+      return `<div style="display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-radius:14px; background:var(--item); border:1px solid var(--border);">
+        ${txt}
+        <div style="display:flex; gap:8px; flex-wrap:nowrap; align-items:center;">${main}<button type="button" class="keep-chip ${fastLogOpen ? 'is-active' : ''}" data-fast-log="1" style="padding:7px 12px; font-size:13px; white-space:nowrap;">📜 السجل (${toAr(hist.length)})</button></div>
+        ${log}</div>`;
+    }
+    setInterval(() => { const el = document.getElementById('fast-elapsed'); if (el && el.dataset.since) el.textContent = fastClock(Date.now() - Number(el.dataset.since)); }, 1000);
+    function dietFastDialog(kind) {
+      const old = document.getElementById('fast-dialog'); if (old) old.remove();
+      const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let first = 0;
+      if (kind === 'end' && DIET.fast) { const sd = new Date(DIET.fast.start); first = Math.min(4, Math.max(0, Math.round((t0 - new Date(sd.getFullYear(), sd.getMonth(), sd.getDate())) / 86400000))); }
+      else if (kind === 'start') first = 2;
+      const days = []; for (let i = first; i >= 0; i--) days.push(new Date(t0.getTime() - i * 86400000));
+      let sel = days.length - 1, time = pad2(now.getHours()) + ':' + pad2(now.getMinutes()), err = '';
+      const ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'fast-dialog'; ov.style.zIndex = '450';
+      const label = (d, i) => { const diff = days.length - 1 - i; return diff === 0 ? 'النهارده' : diff === 1 ? 'امبارح' : DIET_DAYNAMES[d.getDay()] + ' ' + fastDateAr(d); };
+      const draw = () => {
+        ov.innerHTML = `<div class="modal-box" style="max-width:360px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>${kind === 'start' ? '▶' : '⏹'}</span><h2>${kind === 'start' ? 'بداية الصيام' : 'نهاية الصيام'}</h2></div><button type="button" class="icon-btn" id="fd-x">✕</button></div>
+          <div style="display:flex; flex-direction:column; gap:12px; padding:14px 18px 20px; box-sizing:border-box;">
+            <div class="max-hint">اليوم</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">${days.map((d, i) => `<button type="button" class="keep-chip ${i === sel ? 'is-active' : ''}" data-fd-day="${i}" style="padding:7px 11px; font-size:13px;">${label(d, i)}</button>`).join('')}</div>
+            <div class="max-hint">الساعة</div>
+            <button type="button" class="keep-chip" id="fd-time" dir="ltr" style="align-self:flex-start; padding:8px 16px; font-size:16px; font-weight:800;">⏰ ${fmt12(time)}</button>
+ ${err ? `<div style="background:var(--red-soft); color:var(--red); border-radius:10px; padding:9px 12px; font-size:13px; font-weight:700; line-height:1.7;">⚠️ ${err}</div>` : ''}
+            <div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="fd-ok" style="background:var(--green); color:#fff;">تأكيد</button><button type="button" class="icon-btn" id="fd-cancel">إلغاء</button></div>
+          </div></div>`;
+        ov.querySelector('#fd-x').onclick = ov.querySelector('#fd-cancel').onclick = () => ov.remove();
+        ov.querySelectorAll('[data-fd-day]').forEach(b => b.onclick = () => { sel = Number(b.dataset.fdDay); err = ''; draw(); });
+        ov.querySelector('#fd-time').onclick = () => openTimePicker(time, v => { if (v) time = v; err = ''; draw(); });
+        ov.querySelector('#fd-ok').onclick = () => {
+          const d = days[sel], [H, M] = time.split(':').map(Number);
+          const ts = new Date(d.getFullYear(), d.getMonth(), d.getDate(), H, M).getTime();
+          if (ts > Date.now() + 60000) { err = 'الوقت ده لسه ما جاش — اختار وقت قبل دلوقتي'; draw(); return; }
+          if (kind === 'start') {
+            const lastEnd = DIET.fasts.length ? DIET.fasts[DIET.fasts.length - 1].end : 0;
+            if (ts < lastEnd) { err = 'آخر صيام انتهى ' + fastWhen(lastEnd) + ' — اختار بداية بعد الوقت ده'; draw(); return; }
+            DIET.fast = { start: ts }; showInfoToast(lastEnd ? '🌙 بدأ الصيام — وقت الأكل كان ' + fastDur(ts - lastEnd) : '🌙 بدأ الصيام');
+          } else {
+            if (!DIET.fast) { ov.remove(); return; }
+            if (ts <= DIET.fast.start) { err = 'النهاية لازم تكون بعد البداية (' + fastWhen(DIET.fast.start) + ')'; draw(); return; }
+            DIET.fasts.push({ start: DIET.fast.start, end: ts }); DIET.fasts = DIET.fasts.filter(f => f.end >= Date.now() - 30 * 864e5);
+            showInfoToast('صمت ' + fastDur(ts - DIET.fast.start) + ' ✓'); DIET.fast = null;
+          }
+          saveState(); ov.remove(); renderDiet();
+        };
+      };
+      ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+      document.body.appendChild(ov); draw();
+    }
     function renderDiet() {
       const box = document.getElementById('diet-card'); if (!box) return;
       const used = dietUsed(), todayD = logicalToday().getDay();
       const t = dietDay(todayD);
-      const sum = (t.coffee ? '☕' : '☕✗') + ' · ' + (t.bf === 'yes' ? '🍳' : t.bf === 'late' ? '⏰' : '🚫') + ' · ' + (t.carb ? '🍚' : '🍚✗') + ' · ' + (t.dinner ? '🌙' : '🌙✗') + ' · ' + (t.sport ? '🏃' : '🏃✗');
+      const sum = DIET_THEMES[t.theme][0] + ' · ' + (t.coffee ? '☕' : '☕✗') + ' · ' + (t.bf === 'yes' ? '🍳' : t.bf === 'late' ? '⏰' : '🚫') + ' · ' + (t.dinner ? '🌙' : '🌙✗') + ' · ' + (t.sport ? '🏃' : '🏃✗');
       let body = '';
       if (dietOpen) {
         const lims = Object.keys(DIET_LIM_META).map(k => {
@@ -6513,15 +6593,17 @@
           return `<div class="task-row" style="flex-direction:column; align-items:stretch; gap:8px; padding:11px 14px; ${ed ? 'border:1.5px solid var(--green);' : isT ? 'border:1.5px solid var(--blue); background:var(--blue-soft);' : ''}">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;"><div style="font-weight:800; font-size:15px;">${nm}${isT ? ' · النهارده' : ''}</div>${act}</div>
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              ${chip(x.theme === 'carb', 'theme', DIET_THEMES[x.theme][0] + ' ' + DIET_THEMES[x.theme][1])}
               ${chip(x.coffee, 'coffee', x.coffee ? '☕ قهوة' : '☕ من غير قهوة')}
               ${chip(x.bf === 'yes', 'bf', DIET_BF[x.bf])}
-              ${chip(x.carb, 'carb', x.carb ? '🍚 غدا بكارب' : '🥗 غدا من غير كارب')}
               ${chip(x.dinner, 'dinner', x.dinner ? '🌙 عشاء' : '🌙 مفيش عشاء')}
               ${chip(!x.sport, 'sport', x.sport ? '🏃 رياضة' : '🛋️ من غير رياضة', x.sport ? 'var(--green)' : null)}
-            </div></div>`;
+            </div>
+            ${ed ? `<textarea id="diet-note-inp" class="input-field" rows="2" placeholder="نوت لليوم ده (اختياري)..." style="width:100%; box-sizing:border-box; font-weight:400; font-size:14px; padding:8px 10px; line-height:1.6;">${prEsc(x.note)}</textarea>` : (x.note ? `<div style="white-space:pre-line; font-size:13px; line-height:1.7; color:var(--text-soft); background:var(--item); border-radius:10px; padding:7px 10px;">📝 ${prEsc(x.note)}</div>` : '')}
+          </div>`;
         }).join('');
         const more = `<button type="button" class="keep-chip" id="diet-showall" style="align-self:flex-start; padding:8px 14px;">${dietShowAll ? '▲ إخفاء باقي الأيام' : '▼ إظهار باقي الأيام'}</button>`;
-        body = `<div class="prio-group-body"><div class="max-hint" style="white-space:normal;">الأهداف الأسبوعية — اضغط على أي واحد لتعديل الحد</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${lims}</div>${rows}${more}</div>`;
+        body = `<div class="prio-group-body">${dietFastHtml()}<div class="max-hint" style="white-space:normal;">الأهداف الأسبوعية — اضغط على أي واحد لتعديل الحد</div><div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${lims}</div>${rows}${more}</div>`;
       }
       box.innerHTML = `<div class="prio-group-header" id="diet-toggle" style="cursor:pointer;">
           <div class="prio-group-title"><span class="color-dot" style="background:#d97706;"></span><span>🍽️ المعدة بيت الداء</span></div>
@@ -6529,15 +6611,22 @@
         </div>${body}`;
       box.querySelector('#diet-toggle').addEventListener('click', () => { dietOpen = !dietOpen; if (!dietOpen) { dietEditDay = null; dietDraft = null; } renderDiet(); });
       const q = (sel, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); fn(el); }));
+      q('[data-fast-log]', () => { fastLogOpen = !fastLogOpen; renderDiet(); });
+      q('[data-fast-start]', () => dietFastDialog('start'));
+      q('[data-fast-end]', () => dietFastDialog('end'));
       q('#diet-showall', () => { dietShowAll = !dietShowAll; if (!dietShowAll && dietEditDay !== null && dietEditDay !== todayD) { dietEditDay = null; dietDraft = null; } renderDiet(); });
       q('[data-diet-lim]', el => dietLimitDialog(el.dataset.dietLim));
       q('[data-diet-edit]', el => { const d = Number(el.dataset.dietEdit); dietEditDay = d; dietDraft = null; dietDraft = Object.assign({}, dietDay(d)); renderDiet(); });
       q('[data-diet-cancel]', () => { dietEditDay = null; dietDraft = null; renderDiet(); });
       q('[data-diet-ok]', () => { DIET.plan[dietEditDay] = Object.assign({}, dietDraft); dietEditDay = null; dietDraft = null; saveState(); renderDiet(); showInfoToast('✓ اتحفظ اليوم'); });
+      const noteEl = box.querySelector('#diet-note-inp'); if (noteEl) noteEl.addEventListener('input', () => { if (dietDraft) dietDraft.note = noteEl.value; });
       q('[data-diet-t]', el => {
         const f = el.dataset.dietT, x = dietDraft;
         if (f === 'coffee') dietDraftSet({ coffee: !x.coffee });
-        else if (f === 'carb') dietDraftSet({ carb: !x.carb });
+        else if (f === 'theme') {
+          const n = DIET_THEME_ORDER.length, i0 = DIET_THEME_ORDER.indexOf(x.theme);
+          for (let k = 1; k <= n; k++) { if (dietDraftSet({ theme: DIET_THEME_ORDER[(i0 + k) % n] }, k < n)) break; }
+        }
         else if (f === 'dinner') dietDraftSet({ dinner: !x.dinner });
         else if (f === 'sport') dietDraftSet({ sport: !x.sport });
         else {
