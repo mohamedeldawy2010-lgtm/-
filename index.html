@@ -4828,7 +4828,8 @@
     let DAY_CAP_COUNT = (Number(_dc.count) >= 1 && Number(_dc.count) <= 99) ? Math.round(Number(_dc.count)) : 15;
     function fmtCapHours(m) { const h = m / 60; return Number.isInteger(h) ? String(h) : h.toFixed(1).replace(/\.0$/, ''); }
     let todayView = 'today'; // 'overdue' | 'today' | 'tomorrow'
-    function overdueInboxItems() { const t = toDateKey(logicalToday()); return INBOX.filter(x => x.dueDate && x.dueDate < t).sort((a, b) => a.dueDate.localeCompare(b.dueDate)); }
+    function inboxPinned(it) { const sc = INBOX_SECTIONS.find(x => x.id === it.sectionId); return !sc || sc.inFilter !== false; }
+    function overdueInboxItems() { const t = toDateKey(logicalToday()); return INBOX.filter(x => x.dueDate && x.dueDate < t && inboxPinned(x)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)); }
     function viewDayKey() {
       const d = logicalToday();
       if (todayView === 'tomorrow') d.setDate(d.getDate() + 1);
@@ -5131,9 +5132,10 @@
       const todayKey = viewDayKey();
       const secList = isToday ? [{ id: TODAY_SEC_ID, name: 'Today', color: '#12a762' }] : INBOX_SECTIONS.filter(s => !onlySecId || s.id === onlySecId);
       inboxGroupsEl.innerHTML = secList.map((sec, secIdx) => {
-        const items = isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey)).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id);
+        const items = isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item))).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id);
         const isOpen = Boolean(openMap[sec.id]);
-        const todayMins = isToday ? items.filter(x => !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0) : 0;
+        const ringItems = (isToday && todayView !== 'overdue') ? INBOX.filter(item => item.dueDate === todayKey) : items;
+        const todayMins = isToday ? ringItems.filter(x => !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0) : 0;
         const todayPct = Math.min(100, Math.round(todayMins / DAY_CAP_MINS * 100));
         return `
           <div class="prio-group" data-sec-id="${sec.id}">
@@ -5144,8 +5146,8 @@
                 ${isToday ? `<span class="view-switch">${(() => { const oc = overdueInboxItems().length; return (oc > 0 || todayView === 'overdue') ? `<button type="button" class="view-due ${todayView === 'overdue' ? 'is-active' : ''}" data-today-view="overdue" title="متأخرة"><b>${oc}</b><span>Due</span></button>` : ''; })()}<button type="button" class="view-sym ${todayView === 'today' ? 'is-active' : ''}" data-today-view="today">Today</button><button type="button" class="view-sym ${todayView === 'tomorrow' ? 'is-active' : ''}" data-today-view="tomorrow">Tomorrow</button></span>` : `<span>${sec.name}</span>`}
               </div>
               <div class="prio-group-right" style="gap:8px;">
-                ${isToday ? '' : `<button type="button" class="gear-btn" data-add-in-sec="${sec.id}" title="إضافة مهمة في هذا القسم" style="font-weight:800; padding:2px 8px;">+</button>`}
-                ${isToday ? (todayView === 'overdue' ? `<span class="count-pill" style="color:var(--red);">${toAr(items.length)}</span>` : ringHtml('count', toAr(items.filter(x => !x.light).length), items.filter(x => !x.light).length / DAY_CAP_COUNT) + ringHtml('time', fmtRingTime(todayMins), todayMins / DAY_CAP_MINS)) : `<span class="count-pill">${(sec.maxTasks > 0 ? `${toAr(items.filter(x => !x.light).length)}/${toAr(sec.maxTasks)}` : toAr(items.length))}</span>`}
+                ${isToday ? '' : `<button type="button" class="gear-btn" data-isec-pin="${sec.id}" title="${sec.inFilter !== false ? 'مهام الفولدر ده بتظهر في Today — اضغط للإخفاء' : 'مهام الفولدر ده مخفية من Today — اضغط للإظهار'}" style="padding:2px 7px; ${sec.inFilter !== false ? 'background:var(--blue-soft); color:var(--blue);' : 'opacity:.55;'}">📌</button><button type="button" class="gear-btn" data-add-in-sec="${sec.id}" title="إضافة مهمة في هذا القسم" style="font-weight:800; padding:2px 8px;">+</button>`}
+                ${isToday ? (todayView === 'overdue' ? `<span class="count-pill" style="color:var(--red);">${toAr(items.length)}</span>` : ringHtml('count', toAr(ringItems.filter(x => !x.light).length), ringItems.filter(x => !x.light).length / DAY_CAP_COUNT) + ringHtml('time', fmtRingTime(todayMins), todayMins / DAY_CAP_MINS)) : `<span class="count-pill">${(sec.maxTasks > 0 ? `${toAr(items.filter(x => !x.light).length)}/${toAr(sec.maxTasks)}` : toAr(items.length))}</span>`}
                 <span class="group-arrow">${isOpen ? '▼' : '◀'}</span>
               </div>
             </div>
@@ -5287,7 +5289,7 @@
           '.inbox-task-drag-handle',
           (from, to) => {
             if (isToday) {
-              const list = INBOX.filter(x => x.dueDate === todayKey).sort((a, b) => (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9));
+              const list = INBOX.filter(x => x.dueDate === todayKey && inboxPinned(x)).sort((a, b) => (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9));
               if (from < list.length && to < list.length) {
                 const [mv] = list.splice(from, 1);
                 list.splice(to, 0, mv);
@@ -5408,6 +5410,13 @@
         });
       });
 
+      inboxGroupsEl.querySelectorAll('[data-isec-pin]').forEach(btn => btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const sc = INBOX_SECTIONS.find(x => x.id === btn.dataset.isecPin); if (!sc) return;
+        sc.inFilter = sc.inFilter === false ? true : false;
+        saveState(); render(); renderInboxInsideModal();
+        showInfoToast(sc.inFilter === false ? `«${sc.name}» اتشالت من Today` : `«${sc.name}» هتظهر في Today`);
+      }));
       inboxGroupsEl.querySelectorAll('[data-add-in-sec]').forEach(btn => {
         btn.addEventListener('click', e => {
           e.stopPropagation();
