@@ -4943,7 +4943,7 @@
     function dayCountFull(key, exceptId) {
       const selfIt = INBOX.find(x => x.id === exceptId);
       if (selfIt && selfIt.light) return false;
-      const n = INBOX.filter(x => x.dueDate === key && x.id !== exceptId && !x.light).length;
+      const n = INBOX.filter(x => x.dueDate === key && x.id !== exceptId && !x.light && inboxSchedOk(x.sectionId)).length;
       if (n >= DAY_CAP_COUNT) {
         showWarningToast(`اليوم ده وصل الحد الأقصى (${toAr(DAY_CAP_COUNT)} مهمة)`);
         return true;
@@ -4952,7 +4952,7 @@
     }
     function fmtHM(m) { return toAr(Math.floor(m / 60)) + ':' + toAr(pad2(m % 60)); }
     function dayLoadMins(key, exceptId) {
-      return INBOX.filter(x => x.dueDate === key && x.id !== exceptId && !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0);
+      return INBOX.filter(x => x.dueDate === key && x.id !== exceptId && !x.light && inboxSchedOk(x.sectionId)).reduce((sum, x) => sum + (Number(x.mins) || 0), 0);
     }
     // Assign a day to a task, enforcing: duration is mandatory and the day stays within 4 hours.
     function tryAssignDay(item, key, mins) {
@@ -5186,7 +5186,7 @@
         const isLV = isToday && todayView === 'light';
         const items = isLV ? lightItems().sort(inboxSortCmp) : isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item) && !item.light)).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
         const isOpen = Boolean(openMap[sec.id]);
-        const ringItems = (isToday && todayView !== 'overdue' && !isLV) ? INBOX.filter(item => item.dueDate === todayKey) : items;
+        const ringItems = (isToday && todayView !== 'overdue' && !isLV) ? INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item)) : items;
         const todayMins = isToday ? ringItems.filter(x => !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0) : 0;
         const todayPct = Math.min(100, Math.round(todayMins / DAY_CAP_MINS * 100));
         return `
@@ -5698,6 +5698,7 @@
           const item = INBOX.find(x => x.id === id);
           if (!item) return;
           if (item.sectionId !== targetSec && !item.light && isInboxSectionFull(targetSec)) return;
+          if (inboxSchedOk(targetSec) && !inboxSchedOk(item.sectionId) && item.dueDate && !item.light && (dayCountFull(item.dueDate, item.id) || dayLoadMins(item.dueDate, item.id) + (Number(item.mins) || 0) > DAY_CAP_MINS)) { showWarningToast('اليوم ' + dueLabel(item.dueDate).text + ' مليان — غيّر يوم المهمة الأول'); return; }
           const doMove = () => {
             item.sectionId = targetSec;
             if (!inboxSchedOk(targetSec)) { delete item.dueDate; delete item.dueTime; delete item.repeat; delete item.repAnchor; }
@@ -6285,7 +6286,7 @@
           <div class="max-hint" style="white-space:normal; overflow-wrap:anywhere;">1) انسخ التعليمات والصقها في محادثة مع أي AI. 2) بعد ما يرد بالمهام، الصق ردّه هنا.</div>
           <button type="button" class="keep-chip" id="imp-copy" style="align-self:flex-start; padding:8px 14px;">📋 نسخ التعليمات للـ AI</button>
           <textarea id="imp-text" class="input-field" placeholder="الصق رد الـ AI هنا..." style="width:100%; box-sizing:border-box; min-height:150px; font-weight:400; font-size:14px; line-height:1.6; padding:10px; font-family:inherit;"></textarea>
-          <div class="max-hint" style="white-space:normal; overflow-wrap:anywhere;">المهام هتتضاف في فولدر «🤖 مسودات AI» بتاريخها وميعادها ومدتها — وكلها خفيفة 🪶، وانت اللي تقرر أي منها تبقى عادية.</div>
+          <div class="max-hint" style="white-space:normal; overflow-wrap:anywhere;">المهام هتتضاف في فولدر «🤖 مسودات AI» بتاريخها وميعادها ومدتها، وكل مهمة بطبيعتها. لو الفولدر ده مش مثبّت 📌 مش هتظهر في Today ولا تتحسب، وتنقلها انت للفولدر اللي تحبه.</div>
           <div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="imp-go" style="background:var(--green); color:#fff;">استيراد</button><button type="button" class="icon-btn" id="imp-back">رجوع</button></div>
         </div></div>`;
       document.body.appendChild(ov);
@@ -6333,14 +6334,13 @@
             }
           }
           if (note) it.note = note;
-          it.light = true; // كل المهام المستوردة خفيفة — هو اللي يقرر
           if (date && dayDiff(date) >= 0) { it.dueDate = date; if (time) it.dueTime = time; }
           else if (date) late++;
           INBOX.push(it); n++;
         });
         openSections[d.id] = true;
         saveState(); render(); renderInboxInsideModal(); close();
-        showInfoToast('اتضاف ' + toAr(n) + ' مهمة في «مسودات AI» (كلها خفيفة 🪶)');
+        showInfoToast('اتضاف ' + toAr(n) + ' مهمة في «مسودات AI» ');
         if (late) setTimeout(() => showWarningToast(toAr(late) + ' مهمة تاريخها فات واتساب من غير تاريخ'), 2600);
       };
     }
