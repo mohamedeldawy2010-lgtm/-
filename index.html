@@ -4844,7 +4844,11 @@
     let DAY_CAP_MINS = (Number(_dc.mins) >= 30 && Number(_dc.mins) <= 1440) ? Math.round(Number(_dc.mins)) : 240;
     let DAY_CAP_COUNT = (Number(_dc.count) >= 1 && Number(_dc.count) <= 99) ? Math.round(Number(_dc.count)) : 15;
     let LIGHT_MAX = (Number(state.lightMax) >= 1 && Number(state.lightMax) <= 999) ? Math.round(Number(state.lightMax)) : 30;
-    function lightItems() { return INBOX.filter(x => x.light); }
+    // مهام الريشة اللي تاريخها بعيد (أكتر من 4 أيام) بتتحط في «باقي الأيام» ومبتتحسبش في العداد
+    function lightIsFar(x) { return !!x.dueDate && dayDiff(x.dueDate) > 4; }
+    function lightItems() { return INBOX.filter(x => x.light && !lightIsFar(x)); }
+    function lightFarItems() { return INBOX.filter(x => x.light && lightIsFar(x)); }
+    let lightOtherOpen = false;
     function lightFull() { return lightItems().length >= LIGHT_MAX; }
     function openLightMaxDialog() {
       const old = document.getElementById('lightmax-dialog'); if (old) old.remove();
@@ -4941,6 +4945,7 @@
         apply(cnt, Math.round(hrs * 60));
       };
     }
+    function lightOtherBtnHtml(n) { return `<button type="button" class="keep-chip" data-light-other="1" style="align-self:flex-start; margin:4px 0; padding:7px 14px;">${lightOtherOpen ? '▲' : '▼'} باقي الأيام (${toAr(n)})</button>`; }
     function fmtMinsAr(m) { return m < 60 ? toAr(m) + ' د' : (m % 60 === 0 ? toAr(m / 60) + ' س' : toAr(Math.floor(m / 60)) + ' س ' + toAr(m % 60) + ' د'); }
     function fmtRingTime(m) {
       if (m <= 0) return toAr(0);
@@ -5197,6 +5202,7 @@
       const secList = isToday ? [{ id: TODAY_SEC_ID, name: 'Today', color: '#12a762' }] : INBOX_SECTIONS.filter(s => !onlySecId || s.id === onlySecId);
       inboxGroupsEl.innerHTML = secList.map((sec, secIdx) => {
         const isLV = isToday && todayView === 'light';
+        const farItems = isLV ? lightFarItems().sort(inboxSortCmp) : [];
         const items = isLV ? lightItems().sort(inboxSortCmp) : isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item) && !item.light)).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
         const isOpen = Boolean(openMap[sec.id]);
         const ringItems = (isToday && todayView !== 'overdue' && !isLV) ? INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item)) : items;
@@ -5241,11 +5247,11 @@
                     </div>
                   </div>
                 ` : ''}
-                ${items.length === 0
+                ${(isLV ? (items.length + (lightOtherOpen ? farItems.length : 0)) : items.length) === 0
                   ? (isToday ? (isLV ? `<div class="empty-msg" style="padding:10px;">مفيش مهام ريشة 🪶 — اضغط 🪶 على أي مهمة وهتظهر هنا.</div>` : '') + (isLV ? '' : (todayView === 'overdue' ? `<div class="empty-msg" style="padding:10px;">مفيش مهام متأخرة ✓</div>` : '') + (todayView === 'overdue' ? '' : `<div class="empty-msg" style="padding:10px;">مفيش مهام ليها ${todayView === 'tomorrow' ? 'بكرة' : 'النهارده'} — حدد يوم لأي مهمة في الانبوكس وهتظهر هنا لوحدها.</div>`)) : '<div class="empty-msg" style="padding:10px;">لا توجد مهام في هذا القسم بعد.</div>')
-                  : items.map((item, idx) => {
+                  : (isLV && lightOtherOpen ? items.concat(farItems) : items).map((item, idx) => {
                       const isSwiped = swipedInboxId === item.id;
-                      return `
+                      return `${(isLV && lightOtherOpen && idx === items.length) ? lightOtherBtnHtml(farItems.length) : ''}
                         <div class="inbox-item-outer" data-inbox-id="${item.id}">
                           <div class="swipe-wrap" data-inbox-swipe-id="${item.id}">
                             <div class="swipe-actions">
@@ -5315,6 +5321,7 @@
                         </div>
                       `;
                     }).join('')}
+                ${(isLV && farItems.length && !lightOtherOpen) ? lightOtherBtnHtml(farItems.length) : ''}
               </div>
             ` : ''}
           </div>
@@ -5784,6 +5791,7 @@
         });
       });
 
+      inboxGroupsEl.querySelectorAll('[data-light-other]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); lightOtherOpen = !lightOtherOpen; renderInboxInsideModal(); }));
       inboxGroupsEl.querySelectorAll('[data-light-max]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openLightMaxDialog(); }));
       inboxGroupsEl.querySelectorAll('[data-ring]').forEach(btn => {
         btn.addEventListener('click', e => {
