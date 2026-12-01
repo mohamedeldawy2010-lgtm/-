@@ -1072,6 +1072,10 @@
       background: var(--card-muted);
     }
 
+    .edit-ov { position:fixed; inset:0; z-index:480; background:rgba(5,7,11,.6); display:flex; align-items:center; justify-content:center; padding:14px; }
+    .edit-ov-box { background:var(--card); border:var(--card-border); border-radius:20px; width:100%; max-width:520px; max-height:90vh; max-height:90dvh; overflow:auto; padding:16px; box-shadow:0 24px 50px -10px rgba(0,0,0,.5); }
+    .edit-ov-box .promote-box { background:transparent !important; border:none !important; padding:0 !important; gap:10px; margin:0 !important; }
+    .edit-ov-box textarea.input-field { min-height:150px; max-height:45vh; overflow-y:auto; }
     .promote-box {
       width: 100%;
       display: flex;
@@ -4515,6 +4519,12 @@
       draw();
     }
     // Inbox: create the next occurrence of a repeating task (returns the new item or null)
+    // النوت في المرة الجاية: لو مختار «مش بتتكرر» تتمسح، وإلا بتتكرر والمربعات ☑ بترجع ☐
+    function noteForNext(it) {
+      if (!it.note) return;
+      if (it.noteRepeat === false) { delete it.note; return; }
+      it.note = String(it.note).split('\n').map(l => l.startsWith('☑ ') ? '☐ ' + l.slice(2) : l).join('\n');
+    }
     function inboxSpawnNext(item) {
       if (!item || !item.repeat) return null;
       const today = repTodayKey();
@@ -4525,6 +4535,7 @@
       c.id = Date.now() + Math.floor(Math.random() * 1000);
       c.dueDate = nd; c.repAnchor = (item.repeat.mode === 'completion') ? nd : anchor;
       delete c.todayRank; delete c.running; delete c.endAt;
+      noteForNext(c);
       c.remainingSec = (Number(c.mins) || 0) * 60;
       INBOX.push(c);
       return c;
@@ -5181,6 +5192,54 @@
         close(); onSave(pad2(hh) + ':' + pad2(mm));
       };
     }
+    // ===== قوائم جوه النوت: نقط • / ترقيم 1. / مهام فرعية ☐ (متخزنة كنص عادي في الـ note) =====
+    const NOTE_PFX = /^(• |\d+\. |[☐☑] )/;
+    function noteHtml(item) {
+      return String(item.note || '').split('\n').map((ln, i) => {
+        const m = ln.match(NOTE_PFX);
+        if (!m) return `<div style="white-space:pre-wrap;">${escapeHtml(ln) || '&nbsp;'}</div>`;
+        const mk = m[1], body = ln.slice(mk.length);
+        if (mk === '☐ ' || mk === '☑ ') {
+          const dn = mk === '☑ ';
+          return `<div style="display:flex; gap:6px; align-items:flex-start; margin:2px 0;"><button type="button" data-note-chk="${item.id}:${i}" style="border:none; background:none; padding:0 2px; font-size:17px; line-height:1.1; cursor:pointer; flex-shrink:0; color:inherit;">${dn ? '☑' : '☐'}</button><span style="${dn ? 'text-decoration:line-through; opacity:.6;' : ''}">${escapeHtml(body)}</span></div>`;
+        }
+        return `<div style="display:flex; gap:6px; align-items:flex-start;"><span style="flex-shrink:0; min-width:14px; font-weight:700;">${escapeHtml(mk.trim())}</span><span>${escapeHtml(body)}</span></div>`;
+      }).join('');
+    }
+    function noteGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, Math.round(window.innerHeight * 0.45)) + 'px'; }
+    function noteListBind(ta) {
+      ta.addEventListener('input', () => noteGrow(ta));
+      setTimeout(() => noteGrow(ta), 0);
+      ta.addEventListener('beforeinput', ev => {
+        if (ev.inputType !== 'insertLineBreak' && ev.inputType !== 'insertParagraph') return;
+        const v = ta.value, pos = ta.selectionStart;
+        const ls = v.lastIndexOf('\n', pos - 1) + 1;
+        let le = v.indexOf('\n', pos); if (le === -1) le = v.length;
+        const m = v.slice(ls, le).match(NOTE_PFX); if (!m) return;
+        ev.preventDefault();
+        const mk = m[1], body = v.slice(ls + mk.length, le);
+        let nv, caret;
+        if (!body.trim()) { nv = v.slice(0, ls) + v.slice(ls + mk.length); caret = ls; } // سطر فاضي = إنهاء القائمة
+        else {
+          const nx = /^\d/.test(mk) ? (parseInt(mk, 10) + 1) + '. ' : (mk === '• ' ? '• ' : '☐ ');
+          nv = v.slice(0, pos) + '\n' + nx + v.slice(pos); caret = pos + 1 + nx.length;
+        }
+        ta.value = nv; ta.selectionStart = ta.selectionEnd = caret;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    function noteListApply(ta, kind) {
+      const pf = kind === 'num' ? '1. ' : kind === 'chk' ? '☐ ' : '• ';
+      const v = ta.value, pos = ta.selectionStart;
+      const ls = v.lastIndexOf('\n', pos - 1) + 1;
+      let le = v.indexOf('\n', pos); if (le === -1) le = v.length;
+      const m = v.slice(ls, le).match(NOTE_PFX);
+      const cut = m ? m[1].length : 0;
+      ta.value = v.slice(0, ls) + pf + v.slice(ls + cut);
+      ta.selectionStart = ta.selectionEnd = ls + pf.length + (le - ls - cut);
+      ta.focus();
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+    }
     function inboxTimeCtl(item) {
       const has = !!item.dueTime;
       if (!has && !inboxSchedOk(item.sectionId)) return '';
@@ -5272,7 +5331,7 @@
                                   ${isToday ? (isLV ? dueBadgeHtml(item) : todayView === 'overdue' ? inboxOverdueDateCtl(item) : '') : dueBadgeHtml(item)}
                                 </div>
                               </div>
-                              ${item.note ? `<div class="task-note" style="padding-right:34px;">${item.note}</div>` : ''}
+                              ${item.note ? `<div class="task-note" style="padding-right:34px;">${noteHtml(item)}</div>` : ''}
                               ${item.sug ? `<div class="promote-box" style="margin:6px 0 0; padding:7px 10px; border-top:none; background:var(--blue-soft); border-radius:12px; gap:6px;">
                                 <span class="max-hint" style="font-weight:800; color:var(--blue);">🤖 اقتراح: ${item.sug.folder ? '📂 ' + escapeHtml(item.sug.folder) : ''}${item.sug.date ? ' · 📅 ' + escapeHtml(dueLabel(item.sug.date).text) : ''}${item.sug.time ? ' · ⏰ ' + fmt12(item.sug.time) : ''}${!item.sug.folder && !item.sug.date ? 'من غير فولدر أو تاريخ' : ''}</span>
                                 <button type="button" class="timer-btn" data-sug-ok="${item.id}" style="padding:5px 10px; background:var(--blue); color:#fff;">اعتمد</button>
@@ -5285,10 +5344,12 @@
                           ${isToday && delegatingInboxId === item.id ? delegatePickerHtml(item) : ''}
                           ${pickingDayInboxId === item.id ? dayPickerHtml(item) : ''}
                           ${editingInboxId === item.id ? `
-                            <div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
+                            <div class="edit-ov"><div class="edit-ov-box"><div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
                               <input type="text" class="input-field input-name" id="edit-inbox-name-${item.id}" value="${item.label}" placeholder="اسم المهمة" style="font-size:15px; padding:8px 10px;">
                               <input type="text" inputmode="numeric" class="input-field input-mins" id="edit-inbox-mins-${item.id}" style="font-size:15px; padding:8px 10px; width:80px;" value="" placeholder="${item.mins > 0 ? toAr(item.mins) + ' د' : 'الوقت'}">
-                              <input type="text" class="input-field" id="edit-inbox-note-${item.id}" value="${item.note || ''}" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; font-weight:400; font-size:14px; padding:7px 10px;">
+                              <textarea class="input-field" id="edit-inbox-note-${item.id}" rows="2" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; box-sizing:border-box; font-weight:400; font-size:14px; padding:7px 10px; resize:vertical; line-height:1.5;">${escapeHtml(item.note || '')}</textarea>
+                              <div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap;"><span class="max-hint">قائمة:</span><button type="button" class="keep-chip" data-note-list="bul" style="font-size:12px; padding:4px 9px;">• نقط</button><button type="button" class="keep-chip" data-note-list="num" style="font-size:12px; padding:4px 9px;">1. ترقيم</button><button type="button" class="keep-chip" data-note-list="chk" style="font-size:12px; padding:4px 9px;">☐ مهام فرعية</button></div>
+                              <div style="flex:0 0 100%; display:flex; gap:6px; align-items:center;"><input type="hidden" id="edit-inbox-noterep-${item.id}" value="${item.noteRepeat === false ? '0' : '1'}"><button type="button" class="keep-chip ${item.noteRepeat === false ? '' : 'is-active'}" data-note-rep="${item.id}" style="font-size:12px; padding:4px 9px;">${item.noteRepeat === false ? '🚫 النوت مش بتتكرر' : '🔁 النوت بتتكرر'}</button><span class="max-hint">بتفرق لو المهمة متكررة</span></div>
                               <div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap; box-sizing:border-box; max-width:100%;">
                                 ${(!inboxSchedOk(item.sectionId) && !item.dueDate) ? '<span class="max-hint" style="flex:1 1 110px;">📌 الفولدر مش مثبّت — من غير يوم أو تكرار</span>' : `<input type="date" class="input-field" id="edit-inbox-date-${item.id}" value="${item.dueDate || ''}" title="اليوم (اختياري)" style="width:auto; flex:1 1 110px; min-width:0; max-width:100%; font-size:13px; padding:5px 7px;">`}
                                 <button type="button" class="keep-chip" data-move-sec="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">📂 نقل</button>
@@ -5297,7 +5358,7 @@
                               </div>
                               <button type="button" class="timer-btn" data-save-inbox="${item.id}">حفظ</button>
                               <button type="button" class="icon-btn" data-cancel-inbox-edit="1">إلغاء</button>
-                            </div>
+                            </div></div></div>
                           ` : ''}
                           ${movingInboxId === item.id ? `
                             <div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
@@ -5663,6 +5724,7 @@
             if (n) item.note = n;
             else delete item.note;
           }
+          { const nr = byId(`edit-inbox-noterep-${id}`); if (nr) { if (nr.value === '0') item.noteRepeat = false; else delete item.noteRepeat; } }
           const rawMins = parseMins(minsInp ? minsInp.value : '');
           if (rawMins > 0) {
             item.mins = Math.min(60, rawMins);
@@ -5791,6 +5853,28 @@
         });
       });
 
+      inboxGroupsEl.querySelectorAll('[id^="edit-inbox-note-"]').forEach(noteListBind);
+      inboxGroupsEl.querySelectorAll('[data-note-rep]').forEach(b => b.addEventListener('click', e => {
+        e.stopPropagation();
+        const hid = byId('edit-inbox-noterep-' + b.dataset.noteRep); if (!hid) return;
+        const on = hid.value === '1' ? false : true; hid.value = on ? '1' : '0';
+        b.classList.toggle('is-active', on); b.textContent = on ? '🔁 النوت بتتكرر' : '🚫 النوت مش بتتكرر';
+        hid.dispatchEvent(new Event('input', { bubbles: true }));
+      }));
+      inboxGroupsEl.querySelectorAll('[data-note-list]').forEach(b => {
+        b.addEventListener('mousedown', e => e.preventDefault());
+        b.addEventListener('click', e => { e.stopPropagation(); const ta = b.closest('.promote-box').querySelector('textarea[id^="edit-inbox-note-"]'); if (ta) noteListApply(ta, b.dataset.noteList); });
+      });
+      inboxGroupsEl.querySelectorAll('[data-note-chk]').forEach(b => b.addEventListener('click', e => {
+        e.stopPropagation();
+        const [id, li] = b.dataset.noteChk.split(':').map(Number);
+        const it = INBOX.find(x => x.id === id); if (!it) return;
+        const ls = String(it.note || '').split('\n');
+        if (ls[li] && ls[li].startsWith('☐ ')) ls[li] = '☑ ' + ls[li].slice(2);
+        else if (ls[li] && ls[li].startsWith('☑ ')) ls[li] = '☐ ' + ls[li].slice(2);
+        it.note = ls.join('\n');
+        saveState(); render(); renderInboxInsideModal();
+      }));
       inboxGroupsEl.querySelectorAll('[data-light-other]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); lightOtherOpen = !lightOtherOpen; renderInboxInsideModal(); }));
       inboxGroupsEl.querySelectorAll('[data-light-max]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openLightMaxDialog(); }));
       inboxGroupsEl.querySelectorAll('[data-ring]').forEach(btn => {
@@ -5904,6 +5988,7 @@
             const nd = repAfter(itr.repeat, base, anchor);
             itr.dueDate = nd; if (itr.repeat.mode === 'completion') itr.repAnchor = nd;
             delete itr.todayRank; delete itr.running; delete itr.endAt;
+            noteForNext(itr);
             swipedInboxId = null;
             showInfoToast('اتلغت المرة دي بس 🔁 — المرة الجاية: ' + dueLabel(nd).text + ' · عشان تمسحها خالص شيل التكرار الأول');
             saveState(); render(); renderInboxInsideModal();
@@ -6923,13 +7008,13 @@
                   </div>
                 ` : ''}
                 ${editingLiveTaskId === t.id ? `
-                  <div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
+                  <div class="edit-ov"><div class="edit-ov-box"><div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
                     <input type="text" class="input-field input-name" id="edit-live-name-${t.id}" value="${t.label}" placeholder="اسم المهمة">
                     <input type="text" inputmode="numeric" class="input-field input-mins" id="edit-live-mins-${t.id}" value="" placeholder="${toAr(t.mins)} د">
                     <input type="text" class="input-field" id="edit-live-note-${t.id}" value="${t.note || ''}" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; font-weight:400;">
                     <button type="button" class="timer-btn" data-save-live="${t.id}">حفظ</button>
                     <button type="button" class="icon-btn" data-cancel-live-edit="1">إلغاء</button>
-                  </div>
+                  </div></div></div>
                 ` : ''}
                 ${pickingLiveDayId === t.id ? `
                   <div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0; flex-direction:column; align-items:stretch; gap:6px;">
@@ -7116,7 +7201,7 @@
                             </div>
                           ` : ''}
                           ${editingRoutineId === item.id ? `
-                            <div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
+                            <div class="edit-ov"><div class="edit-ov-box"><div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
                               <input type="text" class="input-field input-name" id="edit-rtn-name-${item.id}" value="${item.label}" placeholder="اسم المهمة">
                               <input type="text" inputmode="numeric" class="input-field input-mins" id="edit-rtn-mins-${item.id}" value="" placeholder="${toAr(item.mins)} د">
                               <select id="edit-rtn-sec-${item.id}" class="input-field" style="padding:8px 10px; font-size:16px; font-weight:700;">
@@ -7125,7 +7210,7 @@
                               <button type="button" class="keep-chip ${item.repeat ? 'is-active' : ''}" data-rtn-rep="${item.id}">🔁 ${item.repeat ? repLabel(item.repeat) : 'تكرار'}</button>
                               <button type="button" class="timer-btn" data-save-rtn="${item.id}">حفظ</button>
                               <button type="button" class="icon-btn" data-cancel-rtn="1">إلغاء</button>
-                            </div>
+                            </div></div></div>
                           ` : ''}
                         </div>
                       `;
