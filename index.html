@@ -1498,6 +1498,7 @@
       <div class="footer-actions" style="margin-top:0; padding-top:0; border-top:none; justify-content:flex-end;">
         <div style="display:flex; gap:6px; align-items:center;">
           <button type="button" class="icon-btn" id="toggle-completed" title="المهام المكتملة (آخر 48 ساعة)" style="padding:0; width:34px; height:34px; border-radius:50%; font-size:13px; font-weight:800; color:var(--green); border:1.5px solid var(--green);">0</button>
+ <button type="button" class="icon-btn" id="hour-settings-btn" title="إعدادات الساعة الحالية" style="padding:6px 10px; font-size:15px;">⚙️</button>
           <button type="button" class="icon-btn" id="open-backup-btn" title="نقل أو حفظ نسخة احتياطية" style="padding:6px 10px; font-size:15px;">💾</button>
           <button type="button" class="icon-btn" id="refresh-app-btn" title="تحديث نسخة التطبيق" style="padding:6px 10px; font-size:15px;">↻</button>
         </div>
@@ -2802,6 +2803,7 @@
           principles: PRINCIPLES,
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
           lightMax: LIGHT_MAX,
+          hourCaps: { tasks: HOUR_MAX_TASKS, mins: HOUR_MAX_MINS },
           lastReset: state.lastReset
         }));
       } catch (e) {}
@@ -2858,7 +2860,7 @@
       L.push('');
 
       const used = TASKS.reduce((n, t) => n + t.mins, 0);
-      L.push(`## مهام الساعة الحالية (${TASKS.length} مهام · ${dm(used)} من 60 دقيقة)`);
+      L.push(`## مهام الساعة الحالية (${TASKS.length} مهام · ${dm(used)} من ${HOUR_MAX_MINS} دقيقة)`);
       if (!TASKS.length) L.push('- لا يوجد');
       TASKS.forEach(t => {
         const left = typeof t.remainingSec === 'number' && t.remainingSec < t.mins * 60 ? ` · متبقي ${dm(Math.ceil(t.remainingSec / 60))}` : '';
@@ -4854,6 +4856,29 @@
     const _dc = (state.dayCaps && typeof state.dayCaps === 'object') ? state.dayCaps : {};
     let DAY_CAP_MINS = (Number(_dc.mins) >= 30 && Number(_dc.mins) <= 1440) ? Math.round(Number(_dc.mins)) : 240;
     let DAY_CAP_COUNT = (Number(_dc.count) >= 1 && Number(_dc.count) <= 99) ? Math.round(Number(_dc.count)) : 15;
+    // حدود الساعة الحالية (الافتراضي 5 مهام / 60 دقيقة) — قابلة للتعديل من ⚙️ تحت
+    let HOUR_MAX_TASKS = (state.hourCaps && Number(state.hourCaps.tasks) >= 1 && Number(state.hourCaps.tasks) <= 20) ? Math.round(Number(state.hourCaps.tasks)) : 5;
+    let HOUR_MAX_MINS = (state.hourCaps && Number(state.hourCaps.mins) >= 5 && Number(state.hourCaps.mins) <= 240) ? Math.round(Number(state.hourCaps.mins)) : 60;
+    function openHourSettings() {
+      const old = document.getElementById('hourset-dialog'); if (old) old.remove();
+      const ov = document.createElement('div');
+      ov.className = 'modal-overlay'; ov.id = 'hourset-dialog'; ov.style.zIndex = '450';
+      ov.innerHTML = `<div class="modal-box" style="max-width:360px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>⚙️</span><h2>إعدادات الساعة الحالية</h2></div><button type="button" class="icon-btn" id="hs-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:16px 18px 18px; line-height:1.6;"><label class="max-hint">أقصى عدد مهام في الساعة</label><input type="text" inputmode="numeric" class="input-field" id="hs-tasks" value="${HOUR_MAX_TASKS}" style="width:100%;"><label class="max-hint">وقت الساعة (بالدقايق)</label><input type="text" inputmode="numeric" class="input-field" id="hs-mins" value="${HOUR_MAX_MINS}" style="width:100%;"><div class="max-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;">وقت الفراغ والعدّادات بتتحسب على الأرقام دي. الافتراضي ٥ مهام و٦٠ دقيقة.</div><div id="hs-err" style="color:var(--red); font-size:13px; font-weight:700; display:none;"></div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="timer-btn" id="hs-ok">حفظ</button><button type="button" class="icon-btn" id="hs-reset">الافتراضي</button><button type="button" class="icon-btn" id="hs-no">إلغاء</button></div></div></div>`;
+      document.body.appendChild(ov);
+      const close = () => ov.remove();
+      ov.querySelector('#hs-x').onclick = close; ov.querySelector('#hs-no').onclick = close;
+      ov.addEventListener('click', e => { if (e.target === ov) close(); });
+      ov.querySelector('#hs-reset').onclick = () => { ov.querySelector('#hs-tasks').value = '5'; ov.querySelector('#hs-mins').value = '60'; };
+      const num = id => Math.round(Number((ov.querySelector(id).value || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
+      ov.querySelector('#hs-ok').onclick = () => {
+        const t = num('#hs-tasks'), m = num('#hs-mins'), er = ov.querySelector('#hs-err');
+        let msg = '';
+        if (!(t >= 1 && t <= 20)) msg = 'عدد المهام من ١ لـ ٢٠';
+        else if (!(m >= 5 && m <= 240)) msg = 'الوقت من ٥ لـ ٢٤٠ دقيقة';
+        if (msg) { er.textContent = msg; er.style.display = 'block'; return; }
+        HOUR_MAX_TASKS = t; HOUR_MAX_MINS = m; saveState(); close(); render();
+      };
+    }
     let LIGHT_MAX = (Number(state.lightMax) >= 1 && Number(state.lightMax) <= 999) ? Math.round(Number(state.lightMax)) : 30;
     // مهام الريشة اللي تاريخها بعيد (أكتر من 4 أيام) بتتحط في «باقي الأيام» ومبتتحسبش في العداد
     function lightIsFar(x) { return !!x.dueDate && dayDiff(x.dueDate) > 4; }
@@ -4865,7 +4890,7 @@
       const old = document.getElementById('lightmax-dialog'); if (old) old.remove();
       const ov = document.createElement('div');
       ov.className = 'modal-overlay'; ov.id = 'lightmax-dialog'; ov.style.zIndex = '450';
-      ov.innerHTML = `<div class="modal-box" style="max-width:340px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>🪶</span><h2>أقصى عدد لمهام الريشة</h2></div><button type="button" class="icon-btn" id="lm-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:4px 2px;"><input type="text" inputmode="numeric" class="input-field" id="lm-inp" value="${LIGHT_MAX}" style="width:100%; font-size:16px;"><div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="lm-ok">حفظ</button><button type="button" class="icon-btn" id="lm-no">إلغاء</button></div></div></div>`;
+      ov.innerHTML = `<div class="modal-box" style="max-width:340px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>🪶</span><h2>أقصى عدد لمهام الريشة</h2></div><button type="button" class="icon-btn" id="lm-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:16px 18px 18px; line-height:1.6;"><input type="text" inputmode="numeric" class="input-field" id="lm-inp" value="${LIGHT_MAX}" style="width:100%; font-size:16px;"><div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="lm-ok">حفظ</button><button type="button" class="icon-btn" id="lm-no">إلغاء</button></div></div></div>`;
       document.body.appendChild(ov);
       const close = () => ov.remove();
       ov.querySelector('#lm-x').onclick = close; ov.querySelector('#lm-no').onclick = close;
@@ -4899,7 +4924,7 @@
       const old = document.getElementById('ask-ok'); if (old) old.remove();
       const ov = document.createElement('div');
       ov.className = 'modal-overlay'; ov.id = 'ask-ok'; ov.style.zIndex = '420';
-      ov.innerHTML = `<div class="modal-box" style="max-width:420px;"><div class="modal-head"><h2>${title}</h2></div><div style="padding:6px 2px 12px; font-size:14px; line-height:1.7;">${msg}</div><div style="display:flex; gap:8px; justify-content:flex-start;"><button type="button" class="timer-btn" id="ask-ok-yes">${okLabel}</button><button type="button" class="icon-btn" id="ask-ok-no">إلغاء</button></div></div>`;
+      ov.innerHTML = `<div class="modal-box" style="max-width:420px;"><div class="modal-head"><h2>${title}</h2></div><div style="padding:16px 18px 6px; font-size:14px; line-height:1.7;">${msg}</div><div style="display:flex; gap:8px; justify-content:flex-start; padding:8px 18px 18px;"><button type="button" class="timer-btn" id="ask-ok-yes">${okLabel}</button><button type="button" class="icon-btn" id="ask-ok-no">إلغاء</button></div></div>`;
       document.body.appendChild(ov);
       ov.querySelector('#ask-ok-no').onclick = () => ov.remove();
       ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
@@ -4957,6 +4982,7 @@
       };
     }
     function lightOtherBtnHtml(n) { return `<button type="button" class="keep-chip" data-light-other="1" style="align-self:flex-start; margin:4px 0; padding:7px 14px;">${lightOtherOpen ? '▲' : '▼'} باقي الأيام (${toAr(n)})</button>`; }
+    document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#hour-settings-btn'); if (b) openHourSettings(); });
     function fmtMinsAr(m) { return m < 60 ? toAr(m) + ' د' : (m % 60 === 0 ? toAr(m / 60) + ' س' : toAr(Math.floor(m / 60)) + ' س ' + toAr(m % 60) + ' د'); }
     function fmtRingTime(m) {
       if (m <= 0) return toAr(0);
@@ -5035,8 +5061,8 @@
     }
 
     function noteOverHour(newTotal) {
-      if (newTotal > 60) {
-        showWarningToast(`الساعة عدّت الحد: ${toAr(newTotal)} / 60 د (زيادة ${toAr(newTotal - 60)} د) — دي آخر مهمة`);
+      if (newTotal > HOUR_MAX_MINS) {
+        showWarningToast(`الساعة عدّت الحد: ${toAr(newTotal)} / ${toAr(HOUR_MAX_MINS)} د (زيادة ${toAr(newTotal - HOUR_MAX_MINS)} د) — دي آخر مهمة`);
       }
     }
     function promoteInboxNow(id, mins) {
@@ -5194,17 +5220,38 @@
     }
     // ===== قوائم جوه النوت: نقط • / ترقيم 1. / مهام فرعية ☐ (متخزنة كنص عادي في الـ note) =====
     const NOTE_PFX = /^(• |\d+\. |[☐☑] )/;
-    function noteHtml(item) {
+    function noteHtml(item, kind) {
+      kind = kind || 'I';
       return String(item.note || '').split('\n').map((ln, i) => {
         const m = ln.match(NOTE_PFX);
         if (!m) return `<div style="white-space:pre-wrap;">${escapeHtml(ln) || '&nbsp;'}</div>`;
         const mk = m[1], body = ln.slice(mk.length);
         if (mk === '☐ ' || mk === '☑ ') {
           const dn = mk === '☑ ';
-          return `<div style="display:flex; gap:6px; align-items:flex-start; margin:2px 0;"><button type="button" data-note-chk="${item.id}:${i}" style="border:none; background:none; padding:0 2px; font-size:17px; line-height:1.1; cursor:pointer; flex-shrink:0; color:inherit;">${dn ? '☑' : '☐'}</button><span style="${dn ? 'text-decoration:line-through; opacity:.6;' : ''}">${escapeHtml(body)}</span></div>`;
+          return `<div style="display:flex; gap:6px; align-items:flex-start; margin:2px 0;"><button type="button" data-note-chk="${kind}:${item.id}:${i}" style="border:none; background:none; padding:0 2px; font-size:17px; line-height:1.1; cursor:pointer; flex-shrink:0; color:inherit;">${dn ? '☑' : '☐'}</button><span style="${dn ? 'text-decoration:line-through; opacity:.6;' : ''}">${escapeHtml(body)}</span></div>`;
         }
         return `<div style="display:flex; gap:6px; align-items:flex-start;"><span style="flex-shrink:0; min-width:14px; font-weight:700;">${escapeHtml(mk.trim())}</span><span>${escapeHtml(body)}</span></div>`;
       }).join('');
+    }
+    function noteChipsHtml() {
+      return `<div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap;"><span class="max-hint">قائمة:</span><button type="button" class="keep-chip" data-note-list="bul" style="font-size:12px; padding:4px 9px;">• نقط</button><button type="button" class="keep-chip" data-note-list="num" style="font-size:12px; padding:4px 9px;">1. ترقيم</button><button type="button" class="keep-chip" data-note-list="chk" style="font-size:12px; padding:4px 9px;">☐ مهام فرعية</button></div>`;
+    }
+    function bindNoteLists(root) {
+      root.querySelectorAll('textarea[id^="edit-"][id*="-note-"]').forEach(noteListBind);
+      root.querySelectorAll('[data-note-list]').forEach(b => {
+        b.addEventListener('mousedown', e => e.preventDefault());
+        b.addEventListener('click', e => { e.stopPropagation(); const ta = b.closest('.promote-box').querySelector('textarea[id*="-note-"]'); if (ta) noteListApply(ta, b.dataset.noteList); });
+      });
+      root.querySelectorAll('[data-note-chk]').forEach(b => b.addEventListener('click', e => {
+        e.stopPropagation();
+        const [k, idS, liS] = b.dataset.noteChk.split(':'); const id = Number(idS), li = Number(liS);
+        const it = (k === 'L' ? TASKS : INBOX).find(x => x.id === id); if (!it) return;
+        const ls = String(it.note || '').split('\n');
+        if (ls[li] && ls[li].startsWith('☐ ')) ls[li] = '☑ ' + ls[li].slice(2);
+        else if (ls[li] && ls[li].startsWith('☑ ')) ls[li] = '☐ ' + ls[li].slice(2);
+        it.note = ls.join('\n');
+        saveState(); render(); if (k !== 'L') renderInboxInsideModal();
+      }));
     }
     function noteGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, Math.round(window.innerHeight * 0.45)) + 'px'; }
     function noteListBind(ta) {
@@ -5853,27 +5900,13 @@
         });
       });
 
-      inboxGroupsEl.querySelectorAll('[id^="edit-inbox-note-"]').forEach(noteListBind);
+      bindNoteLists(inboxGroupsEl);
       inboxGroupsEl.querySelectorAll('[data-note-rep]').forEach(b => b.addEventListener('click', e => {
         e.stopPropagation();
         const hid = byId('edit-inbox-noterep-' + b.dataset.noteRep); if (!hid) return;
         const on = hid.value === '1' ? false : true; hid.value = on ? '1' : '0';
         b.classList.toggle('is-active', on); b.textContent = on ? '🔁 النوت بتتكرر' : '🚫 النوت مش بتتكرر';
         hid.dispatchEvent(new Event('input', { bubbles: true }));
-      }));
-      inboxGroupsEl.querySelectorAll('[data-note-list]').forEach(b => {
-        b.addEventListener('mousedown', e => e.preventDefault());
-        b.addEventListener('click', e => { e.stopPropagation(); const ta = b.closest('.promote-box').querySelector('textarea[id^="edit-inbox-note-"]'); if (ta) noteListApply(ta, b.dataset.noteList); });
-      });
-      inboxGroupsEl.querySelectorAll('[data-note-chk]').forEach(b => b.addEventListener('click', e => {
-        e.stopPropagation();
-        const [id, li] = b.dataset.noteChk.split(':').map(Number);
-        const it = INBOX.find(x => x.id === id); if (!it) return;
-        const ls = String(it.note || '').split('\n');
-        if (ls[li] && ls[li].startsWith('☐ ')) ls[li] = '☑ ' + ls[li].slice(2);
-        else if (ls[li] && ls[li].startsWith('☑ ')) ls[li] = '☐ ' + ls[li].slice(2);
-        it.note = ls.join('\n');
-        saveState(); render(); renderInboxInsideModal();
       }));
       inboxGroupsEl.querySelectorAll('[data-light-other]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); lightOtherOpen = !lightOtherOpen; renderInboxInsideModal(); }));
       inboxGroupsEl.querySelectorAll('[data-light-max]').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openLightMaxDialog(); }));
@@ -6003,17 +6036,17 @@
 
       inboxGroupsEl.querySelectorAll('[data-promote]').forEach(btn => {
         btn.addEventListener('click', () => {
-          if (TASKS.length >= 5) {
+          if (TASKS.length >= HOUR_MAX_TASKS) {
             swipedInboxId = null;
             renderInboxInsideModal();
-            showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)');
+            showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)');
             return;
           }
           const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-          if (totalTasksMins >= 60) {
+          if (totalTasksMins >= HOUR_MAX_MINS) {
             swipedInboxId = null;
             renderInboxInsideModal();
-            showWarningToast('الساعة مكتملة (60 دقيقة)');
+            showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)');
             return;
           }
           const pid = Number(btn.dataset.promote);
@@ -6044,16 +6077,16 @@
 
       inboxGroupsEl.querySelectorAll('[data-confirm-promote]').forEach(btn => {
         btn.addEventListener('click', () => {
-          if (TASKS.length >= 5) {
+          if (TASKS.length >= HOUR_MAX_TASKS) {
             promotingInboxId = null;
             renderInboxInsideModal();
-            showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)');
+            showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)');
             return;
           }
           const id = Number(btn.dataset.confirmPromote);
           const minsInp = byId(`promote-mins-${id}`);
           const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-          const freeMins = Math.max(0, 60 - totalTasksMins);
+          const freeMins = Math.max(0, HOUR_MAX_MINS - totalTasksMins);
           const rawMins = parseMins(minsInp ? minsInp.value : '0');
           if (!(rawMins > 0) || freeMins <= 0) return;
           const mins = Math.min(60, rawMins);
@@ -6138,9 +6171,9 @@
     // routine item is visible today if not done, due today, and not already sent to the hour today
     function rtnShownToday(item, key) { return !item.doneToday && repDueOn(item, key) && item.hourDay !== key; }
     function rtnToHour(id) {
-      if (TASKS.length >= 5) { showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)'); return; }
+      if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
       const totalTasksMins = TASKS.reduce((a, t) => a + t.mins, 0);
-      if (Math.max(0, 60 - totalTasksMins) <= 0) { showWarningToast('الساعة مكتملة (60 دقيقة)'); return; }
+      if (Math.max(0, HOUR_MAX_MINS - totalTasksMins) <= 0) { showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)'); return; }
       const item = ROUTINE.find(x => x.id === id);
       if (!item) return;
       const mins = Math.min(60, item.mins);
@@ -6556,9 +6589,9 @@
           (rtn.length ? `<div class="max-hint" style="font-weight:800; margin-top:4px;">الروتين (${toAr(rtn.length)})</div>` + rtn.map(it => row('r', it)).join('') : '');
         resEl.querySelectorAll('[data-sr-hour]').forEach(b => b.addEventListener('click', () => {
           const kind = b.dataset.srHour[0], id = Number(b.dataset.srHour.slice(1));
-          if (TASKS.length >= 5) { showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)'); return; }
+          if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
           const tot = TASKS.reduce((a, t) => a + t.mins, 0);
-          if (tot >= 60) { showWarningToast('الساعة مكتملة (60 دقيقة)'); return; }
+          if (tot >= HOUR_MAX_MINS) { showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)'); return; }
           if (kind === 'r') { close(); rtnToHour(id); return; }
           const it = INBOX.find(x => x.id === id); if (!it) return;
           let m = it.mins;
@@ -6903,14 +6936,14 @@
       if (notesBtnEl) notesBtnEl.classList.toggle('is-empty', NOTES.length === 0);
 
       const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-      const freeMins = Math.max(0, 60 - totalTasksMins);
+      const freeMins = Math.max(0, HOUR_MAX_MINS - totalTasksMins);
 
       const displayItems = [...TASKS];
       if (freeMins > 0) {
         displayItems.push({ id: 'free', label: 'وقت فراغ', mins: freeMins, color: 'linear-gradient(90deg, #34d399, #38bdf8)', isFree: true });
       }
 
-      document.getElementById('tab-live').textContent = TASKS.length ? `الساعة الحالية (${toAr(TASKS.length)}/5)` : 'الساعة الحالية';
+      document.getElementById('tab-live').textContent = TASKS.length ? `الساعة الحالية (${toAr(TASKS.length)}/${toAr(HOUR_MAX_TASKS)})` : 'الساعة الحالية';
       const badgeEl = document.getElementById('remaining-badge');
       const statsEl = document.getElementById('sub-stats');
       const stackedEl = document.getElementById('stacked-bar');
@@ -6918,32 +6951,32 @@
 
 
       if (TASKS.length === 0) {
-        badgeEl.textContent = '60 دقيقة فراغ';
+        badgeEl.textContent = toAr(HOUR_MAX_MINS) + ' دقيقة فراغ';
         statsEl.textContent = 'مفيش مهام';
       } else {
-        badgeEl.textContent = totalTasksMins > 60
-          ? `⚠️ ${toAr(totalTasksMins)} / 60 د · زيادة ${toAr(totalTasksMins - 60)} د`
+        badgeEl.textContent = totalTasksMins > HOUR_MAX_MINS
+          ? `⚠️ ${toAr(totalTasksMins)} / ${toAr(HOUR_MAX_MINS)} د · زيادة ${toAr(totalTasksMins - HOUR_MAX_MINS)} د`
           : (freeMins > 0
             ? `${toAr(totalTasksMins)} د مهام · ${toAr(freeMins)} د فراغ`
             : `${toAr(totalTasksMins)} دقيقة مهام`);
-        statsEl.textContent = `${toAr(TASKS.length)}/5 مهام`;
+        statsEl.textContent = `${toAr(TASKS.length)}/${toAr(HOUR_MAX_TASKS)} مهام`;
       }
 
-      const graphSum = Math.max(60, displayItems.reduce((s, t) => s + t.mins, 0));
+      const graphSum = Math.max(HOUR_MAX_MINS, displayItems.reduce((s, t) => s + t.mins, 0));
       stackedEl.innerHTML = displayItems.map(t => {
         const pct = (t.mins / graphSum) * 100;
         return `<div class="stacked-seg" style="width:${pct}%; background:${t.color};" title="${t.label}"></div>`;
       }).join('');
-      const overHour = totalTasksMins > 60;
+      const overHour = totalTasksMins > HOUR_MAX_MINS;
       badgeEl.classList.toggle('is-over', overHour);
             statsEl.style.color = '';
       stackedEl.style.boxShadow = overHour ? '0 0 0 1.5px var(--red)' : '';
 
-      const rawFree = 60 - totalTasksMins;
+      const rawFree = HOUR_MAX_MINS - totalTasksMins;
       const frState = rawFree > 0 ? 'is-positive' : (rawFree === 0 ? 'is-zero' : 'is-negative');
       const frColor = rawFree > 0 ? 'var(--green)' : (rawFree === 0 ? '#f59e0b' : 'var(--red)');
       const frLabel = rawFree > 0 ? '✨ وقت فراغ' : (rawFree === 0 ? '⏳ مفيش وقت فراغ' : '⚠️ زيادة عن الساعة');
-      const frFillPct = rawFree > 0 ? (freeMins / graphSum) * 100 : (rawFree < 0 ? Math.min(100, (-rawFree / 60) * 100) : 0);
+      const frFillPct = rawFree > 0 ? (freeMins / graphSum) * 100 : (rawFree < 0 ? Math.min(100, (-rawFree / HOUR_MAX_MINS) * 100) : 0);
       const frFillBg = rawFree < 0 ? 'linear-gradient(90deg, #f87171, #ef4444)' : 'linear-gradient(90deg, #34d399, #38bdf8)';
       const frTrackBg = rawFree > 0 ? 'rgba(16, 185, 129, 0.15)' : (rawFree === 0 ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)');
       const freeRowHtml = `
@@ -6986,7 +7019,7 @@
                         </div>
                       </div>
                     </div>
-                    ${t.note ? `<div class="task-note">${t.note}</div>` : ''}
+                    ${t.note ? `<div class="task-note">${noteHtml(t, 'L')}</div>` : ''}
                     <button type="button" class="live-time-bar ${t.running ? 'is-running' : ''}" data-timer="${t.id}" title="${t.running ? 'اضغط لإيقاف المهمة' : 'اضغط لبدء المهمة'}" style="--tc:${t.color}; --pct:${livePct(t, barPct)}%;">
                       <span class="ltb-icon">${t.running ? '■' : '▶'}</span>
                       <span class="ltb-track"><span class="ltb-fill"></span></span>
@@ -7011,7 +7044,8 @@
                   <div class="edit-ov"><div class="edit-ov-box"><div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
                     <input type="text" class="input-field input-name" id="edit-live-name-${t.id}" value="${t.label}" placeholder="اسم المهمة">
                     <input type="text" inputmode="numeric" class="input-field input-mins" id="edit-live-mins-${t.id}" value="" placeholder="${toAr(t.mins)} د">
-                    <input type="text" class="input-field" id="edit-live-note-${t.id}" value="${t.note || ''}" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; font-weight:400;">
+                    <textarea class="input-field" id="edit-live-note-${t.id}" rows="2" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; box-sizing:border-box; font-weight:400; padding:7px 10px; resize:vertical; line-height:1.5;">${escapeHtml(t.note || '')}</textarea>
+                    ${noteChipsHtml()}
                     <button type="button" class="timer-btn" data-save-live="${t.id}">حفظ</button>
                     <button type="button" class="icon-btn" data-cancel-live-edit="1">إلغاء</button>
                   </div></div></div>
@@ -7416,6 +7450,7 @@
         });
       });
 
+      bindNoteLists(listEl);
       listEl.querySelectorAll('[data-save-live]').forEach(btn => {
         btn.addEventListener('click', e => {
           e.stopPropagation();
@@ -7434,7 +7469,7 @@
           const rawMins = parseMins(minsInp ? minsInp.value : '');
           if (rawMins > 0) {
             const otherMins = TASKS.reduce((s, x) => x.id === id ? s : s + x.mins, 0);
-            const maxAllowed = Math.max(1, 60 - otherMins);
+            const maxAllowed = Math.max(1, HOUR_MAX_MINS - otherMins);
             task.mins = Math.min(maxAllowed, rawMins);
             if (!task.running) task.remainingSec = task.mins * 60;
           }
@@ -7908,16 +7943,16 @@
       routineListEl.querySelectorAll('[data-use-routine]').forEach(btn => {
         btn.addEventListener('click', () => {
           swipedRoutineId = null;
-          if (TASKS.length >= 5) {
+          if (TASKS.length >= HOUR_MAX_TASKS) {
             render();
-            showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)');
+            showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)');
             return;
           }
           const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-          const freeMins = Math.max(0, 60 - totalTasksMins);
+          const freeMins = Math.max(0, HOUR_MAX_MINS - totalTasksMins);
           if (freeMins <= 0) {
             render();
-            showWarningToast('الساعة مكتملة (60 دقيقة)');
+            showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)');
             return;
           }
           const id = Number(btn.dataset.useRoutine);
@@ -8023,8 +8058,8 @@
     let liveDest = 'hour', liveSec = null, liveDay = '', liveTime = '', liveRep = null, liveLight = false;
     const liveDestBoxEl = document.getElementById('live-dest-box');
     function hourFreeMins() {
-      if (TASKS.length >= 5) return 0;
-      return Math.max(0, 60 - TASKS.reduce((s, t) => s + t.mins, 0));
+      if (TASKS.length >= HOUR_MAX_TASKS) return 0;
+      return Math.max(0, HOUR_MAX_MINS - TASKS.reduce((s, t) => s + t.mins, 0));
     }
     function updateLiveMinsLabel() {
       if (liveDest === 'inbox') {
@@ -8122,9 +8157,9 @@
         { const dk = liveDay || newItem.dueDate; showInfoToast(`اتضافت للإنبوكس — ${secName}${dk ? ' · ' + dueLabel(dk).text : ''}${(!liveDay && newItem.dueDate) ? ' (أول تكرار)' : ''}`); }
         saveState();
       } else {
-        if (TASKS.length >= 5) { showWarningToast('وصلت للحد الأقصى (5 مهام في الساعة)'); return; }
+        if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
         const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-        if (totalTasksMins >= 60) { showWarningToast('الساعة مكتملة (60 دقيقة)'); return; }
+        if (totalTasksMins >= HOUR_MAX_MINS) { showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)'); return; }
         noteOverHour(totalTasksMins + mins);
         TASKS.push({
           id: Date.now(),
