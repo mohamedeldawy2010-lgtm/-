@@ -5694,14 +5694,19 @@
 
       inboxGroupsEl.querySelectorAll('[data-today-date]').forEach(inp => {
         ['click', 'pointerdown', 'touchstart', 'mousedown'].forEach(ev => inp.addEventListener(ev, e => e.stopPropagation()));
-        inp.addEventListener('change', () => {
+        // iOS بيأخر حدث change لحد ما الـ picker يخلص قفل (حوالي ثانيتين) — فبنطبّق على input و change و blur مرة واحدة بس
+        const applyDate = () => {
           const item = INBOX.find(x => x.id === Number(inp.dataset.todayDate));
           if (!item || !inp.value) return;
+          if (item.dueDate === inp.value) return;
           if (dayDiff(inp.value) < 0) { showWarningToast('التاريخ ده فات — اختار النهارده أو يوم جاي'); renderInboxInsideModal(); return; }
           if (Number(item.mins) > 0) { if (!tryAssignDay(item, inp.value, Number(item.mins))) { renderInboxInsideModal(); return; } }
           else item.dueDate = inp.value;
           saveState(); render(); renderInboxInsideModal();
-        });
+        };
+        inp.addEventListener('input', () => setTimeout(applyDate, 0));
+        inp.addEventListener('change', applyDate);
+        inp.addEventListener('blur', applyDate);
       });
       inboxGroupsEl.querySelectorAll('[data-item-time]').forEach(btn => {
         ['pointerdown', 'touchstart', 'mousedown'].forEach(ev => btn.addEventListener(ev, e => e.stopPropagation()));
