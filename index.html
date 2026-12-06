@@ -5325,7 +5325,7 @@
               <div class="prio-group-right" style="gap:8px;">
                 ${isToday ? '' : `<button type="button" class="gear-btn" data-isec-pin="${sec.id}" title="${sec.inFilter !== false ? 'مهام الفولدر ده بتظهر في Today — اضغط للإخفاء' : 'مهام الفولدر ده مخفية من Today — اضغط للإظهار'}" style="padding:2px 7px; ${sec.inFilter !== false ? 'background:var(--blue-soft); color:var(--blue);' : 'opacity:.55;'}">📌</button><button type="button" class="gear-btn" data-add-in-sec="${sec.id}" title="إضافة مهمة في هذا القسم" style="font-weight:800; padding:2px 8px;">+</button>`}
                 ${isToday ? (isLV ? `<span class="count-pill" style="${items.length > LIGHT_MAX ? 'color:var(--red);' : ''}">${toAr(items.length)}/${toAr(LIGHT_MAX)}</span>` : todayView === 'overdue' ? `<span class="count-pill" style="color:var(--red);">${toAr(items.length)}</span>` : ringHtml('count', toAr(ringItems.filter(x => !x.light).length), ringItems.filter(x => !x.light).length / DAY_CAP_COUNT) + ringHtml('time', fmtRingTime(todayMins), todayMins / DAY_CAP_MINS)) : `<span class="count-pill">${(sec.maxTasks > 0 ? `${toAr(items.filter(x => !x.light).length)}/${toAr(sec.maxTasks)}` : toAr(items.length))}</span>`}
-                <span class="group-arrow">${isOpen ? '▼' : '◀'}</span>
+                ${isToday ? '' : `<span class="group-arrow">${isOpen ? '▼' : '◀'}</span>`}
               </div>
             </div>
             ${isOpen ? `
@@ -5699,10 +5699,12 @@
           const item = INBOX.find(x => x.id === Number(inp.dataset.todayDate));
           if (!item || !inp.value) return;
           if (item.dueDate === inp.value) return;
+          try { inp.blur(); } catch (e) {}
           if (dayDiff(inp.value) < 0) { showWarningToast('التاريخ ده فات — اختار النهارده أو يوم جاي'); renderInboxInsideModal(); return; }
           if (Number(item.mins) > 0) { if (!tryAssignDay(item, inp.value, Number(item.mins))) { renderInboxInsideModal(); return; } }
           else item.dueDate = inp.value;
           saveState(); render(); renderInboxInsideModal();
+          setTimeout(() => { try { renderNext5Mirror(); } catch (e) {} }, 60);
         };
         inp.addEventListener('input', () => setTimeout(applyDate, 0));
         inp.addEventListener('change', applyDate);
@@ -5964,6 +5966,9 @@
       inboxGroupsEl.querySelectorAll('[data-today-view]').forEach(btn => {
         btn.addEventListener('click', e => {
           e.stopPropagation();
+          const sid = inboxGroupsEl.querySelector('[data-toggle-sec]')?.dataset.toggleSec;
+          if (sid && todayView === btn.dataset.todayView && openMap[sid]) openMap[sid] = false;
+          else if (sid) openMap[sid] = true;
           todayView = btn.dataset.todayView;
           pickingDayInboxId = null; pendingDayInbox = null; swipedInboxId = null;
           renderInboxInsideModal();
@@ -6236,7 +6241,6 @@
           <div class="prio-group-title"><span class="color-dot" style="background:var(--blue);"></span><span class="view-switch" style="gap:5px;"><button type="button" class="view-sym ${!isTmr ? 'is-active' : ''}" data-rmir-view="today" style="height:28px; padding:0 9px; font-size:12px;">Today's Routine</button><button type="button" class="view-sym ${isTmr ? 'is-active' : ''}" data-rmir-view="tomorrow" style="height:28px; padding:0 9px; font-size:12px;">Tomorrow</button></span></div>
           <div class="prio-group-right" style="gap:4px; flex-shrink:0;;">
             <span class="count-pill" title="${mins ? fmtLongTime(mins) : ''}">${toAr(shown.length)}</span>
-            <span class="group-arrow">${routineMirrorOpen ? '▼' : '◀'}</span>
           </div>
         </div>
         ${routineMirrorOpen ? `<div class="prio-group-body">
@@ -6263,7 +6267,7 @@
       </div>`;
       box.querySelector('[data-rmir-toggle]').addEventListener('click', () => { routineMirrorOpen = !routineMirrorOpen; renderRoutineMirror(); });
       box.querySelectorAll('[data-rmir-view]').forEach(b => b.addEventListener('click', e => {
-        e.stopPropagation(); rmirView = b.dataset.rmirView; routineMirrorOpen = true; renderRoutineMirror();
+        e.stopPropagation(); routineMirrorOpen = (rmirView === b.dataset.rmirView && routineMirrorOpen) ? false : true; rmirView = b.dataset.rmirView; renderRoutineMirror();
       }));
       // check: show it ticked/struck for ~2s (with the chance to cancel by tapping again), then log it + undo toast
       box.querySelectorAll('[data-rmir-check]').forEach(c => c.addEventListener('click', e => {
