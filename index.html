@@ -2353,6 +2353,13 @@
     }
 
     function updateHourClock() {
+      if (typeof HOUR_ALIGN !== 'undefined' && HOUR_ALIGN) {
+        const c = hourCap();
+        if (_lastHourCap !== null && c !== _lastHourCap) {
+          const ae = document.activeElement;
+          if (!(ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) && !pickerActive()) { _lastHourCap = c; try { render(); } catch (e) {} }
+        } else _lastHourCap = c;
+      }
       const el = document.getElementById('hour-clock-hint');
       if (!el) return;
       const now = new Date();
@@ -2803,7 +2810,7 @@
           principles: PRINCIPLES,
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
           lightMax: LIGHT_MAX,
-          hourCaps: { tasks: HOUR_MAX_TASKS, mins: HOUR_MAX_MINS },
+          hourCaps: { tasks: HOUR_MAX_TASKS, mins: HOUR_MAX_MINS, align: HOUR_ALIGN },
           lastReset: state.lastReset
         }));
       } catch (e) {}
@@ -2860,7 +2867,7 @@
       L.push('');
 
       const used = TASKS.reduce((n, t) => n + t.mins, 0);
-      L.push(`## مهام الساعة الحالية (${TASKS.length} مهام · ${dm(used)} من ${HOUR_MAX_MINS} دقيقة)`);
+      L.push(`## مهام الساعة الحالية (${TASKS.length} مهام · ${dm(used)} من ${hourCap()} دقيقة)`);
       if (!TASKS.length) L.push('- لا يوجد');
       TASKS.forEach(t => {
         const left = typeof t.remainingSec === 'number' && t.remainingSec < t.mins * 60 ? ` · متبقي ${dm(Math.ceil(t.remainingSec / 60))}` : '';
@@ -4664,11 +4671,15 @@
       }
     }
 
+    // iOS fires window focus/visibility events when the native date/time picker opens or closes — a full re-render then destroys the input and the picker flickers/closes
+    function pickerActive() { const a = document.activeElement; return !!(a && a.tagName === 'INPUT' && /^(date|time|datetime-local)$/.test(a.type)) || (Date.now() - (window._pickerTs || 0) < 4000); }
+    document.addEventListener('pointerdown', e => { if (e.target && e.target.tagName === 'INPUT' && /^(date|time)$/.test(e.target.type)) window._pickerTs = Date.now(); }, true);
+    document.addEventListener('focusin', e => { if (e.target && e.target.tagName === 'INPUT' && /^(date|time)$/.test(e.target.type)) window._pickerTs = Date.now(); }, true);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) syncRunningTimers(true);
+      if (!document.hidden) syncRunningTimers(!pickerActive());
     });
-    window.addEventListener('focus', () => syncRunningTimers(true));
-    window.addEventListener('pageshow', () => syncRunningTimers(true));
+    window.addEventListener('focus', () => syncRunningTimers(!pickerActive()));
+    window.addEventListener('pageshow', () => syncRunningTimers(!pickerActive()));
 
     // Render Trackers inside ROUTINE VIEW (Progress Rings + Done/Remaining + Next Up Controls)
     function renderTrackersRoutineView() {
@@ -4859,16 +4870,35 @@
     // حدود الساعة الحالية (الافتراضي 5 مهام / 60 دقيقة) — قابلة للتعديل من ⚙️ تحت
     let HOUR_MAX_TASKS = (state.hourCaps && Number(state.hourCaps.tasks) >= 1 && Number(state.hourCaps.tasks) <= 20) ? Math.round(Number(state.hourCaps.tasks)) : 5;
     let HOUR_MAX_MINS = (state.hourCaps && Number(state.hourCaps.mins) >= 5 && Number(state.hourCaps.mins) <= 240) ? Math.round(Number(state.hourCaps.mins)) : 60;
+    let HOUR_ALIGN = !!(state.hourCaps && state.hourCaps.align);
+    // aligned mode: blocks of HOUR_MAX_MINS starting 03:00; capacity = minutes left until the current block ends
+    function hourCap() {
+      if (!HOUR_ALIGN) return HOUR_MAX_MINS;
+      const now = new Date();
+      const pos = (((now.getHours() * 60 + now.getMinutes()) - 180 + 1440) % 1440) + now.getSeconds() / 60;
+      const left = Math.min(HOUR_MAX_MINS - (pos % HOUR_MAX_MINS), 1440 - pos);
+      return Math.max(1, Math.ceil(left - 1e-9));
+    }
+    let _lastHourCap = null;
     function openHourSettings() {
       const old = document.getElementById('hourset-dialog'); if (old) old.remove();
       const ov = document.createElement('div');
       ov.className = 'modal-overlay'; ov.id = 'hourset-dialog'; ov.style.zIndex = '450';
-      ov.innerHTML = `<div class="modal-box" style="max-width:360px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>⚙️</span><h2>إعدادات الساعة الحالية</h2></div><button type="button" class="icon-btn" id="hs-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:16px 18px 18px; line-height:1.6;"><label class="max-hint">أقصى عدد مهام في الساعة</label><input type="text" inputmode="numeric" class="input-field" id="hs-tasks" value="${HOUR_MAX_TASKS}" style="width:100%;"><label class="max-hint">وقت الساعة (بالدقايق)</label><input type="text" inputmode="numeric" class="input-field" id="hs-mins" value="${HOUR_MAX_MINS}" style="width:100%;"><div class="max-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;">وقت الفراغ والعدّادات بتتحسب على الأرقام دي. الافتراضي ٥ مهام و٦٠ دقيقة.</div><div id="hs-err" style="color:var(--red); font-size:13px; font-weight:700; display:none;"></div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="timer-btn" id="hs-ok">حفظ</button><button type="button" class="icon-btn" id="hs-reset">الافتراضي</button><button type="button" class="icon-btn" id="hs-no">إلغاء</button></div></div></div>`;
+      ov.innerHTML = `<div class="modal-box" style="max-width:360px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>⚙️</span><h2>إعدادات الساعة الحالية</h2></div><button type="button" class="icon-btn" id="hs-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:16px 18px 18px; line-height:1.6;"><label class="max-hint">أقصى عدد مهام في الساعة</label><input type="text" inputmode="numeric" class="input-field" id="hs-tasks" value="${HOUR_MAX_TASKS}" style="width:100%;"><label class="max-hint">وقت الساعة (بالدقايق)</label><input type="text" inputmode="numeric" class="input-field" id="hs-mins" value="${HOUR_MAX_MINS}" style="width:100%;"><label class="max-hint">الشغل بيبدأ إمتى؟</label><div style="display:flex; gap:8px;"><button type="button" class="keep-chip ${HOUR_ALIGN ? '' : 'is-active'}" id="hs-m-free" style="flex:1; justify-content:center;">وقت حر</button><button type="button" class="keep-chip ${HOUR_ALIGN ? 'is-active' : ''}" id="hs-m-al" style="flex:1; justify-content:center;">على راس الساعة</button></div><div class="max-hint" id="hs-mode-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;"></div><div class="max-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;">وقت الفراغ والعدّادات بتتحسب على الأرقام دي. الافتراضي ٥ مهام و٦٠ دقيقة.</div><div id="hs-err" style="color:var(--red); font-size:13px; font-weight:700; display:none;"></div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="timer-btn" id="hs-ok">حفظ</button><button type="button" class="icon-btn" id="hs-reset">الافتراضي</button><button type="button" class="icon-btn" id="hs-no">إلغاء</button></div></div></div>`;
       document.body.appendChild(ov);
+      let alSel = HOUR_ALIGN;
+      const alPaint = () => {
+        ov.querySelector('#hs-m-free').classList.toggle('is-active', !alSel);
+        ov.querySelector('#hs-m-al').classList.toggle('is-active', alSel);
+        ov.querySelector('#hs-mode-hint').textContent = alSel ? 'اليوم بيبدأ ٣ الصبح، وبيتقسم لفترات بطول الوقت اللي فوق. الفراغ = الوقت اللي فاضل لحد نهاية الفترة الحالية، وبينقص مع الساعة.' : 'الوقت اللي فوق بيتحسب كامل من أي وقت.';
+      };
+      ov.querySelector('#hs-m-free').onclick = () => { alSel = false; alPaint(); };
+      ov.querySelector('#hs-m-al').onclick = () => { alSel = true; alPaint(); };
+      alPaint();
       const close = () => ov.remove();
       ov.querySelector('#hs-x').onclick = close; ov.querySelector('#hs-no').onclick = close;
       ov.addEventListener('click', e => { if (e.target === ov) close(); });
-      ov.querySelector('#hs-reset').onclick = () => { ov.querySelector('#hs-tasks').value = '5'; ov.querySelector('#hs-mins').value = '60'; };
+      ov.querySelector('#hs-reset').onclick = () => { ov.querySelector('#hs-tasks').value = '5'; ov.querySelector('#hs-mins').value = '60'; alSel = false; alPaint(); };
       const num = id => Math.round(Number((ov.querySelector(id).value || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
       ov.querySelector('#hs-ok').onclick = () => {
         const t = num('#hs-tasks'), m = num('#hs-mins'), er = ov.querySelector('#hs-err');
@@ -4876,7 +4906,7 @@
         if (!(t >= 1 && t <= 20)) msg = 'عدد المهام من ١ لـ ٢٠';
         else if (!(m >= 5 && m <= 240)) msg = 'الوقت من ٥ لـ ٢٤٠ دقيقة';
         if (msg) { er.textContent = msg; er.style.display = 'block'; return; }
-        HOUR_MAX_TASKS = t; HOUR_MAX_MINS = m; saveState(); close(); render();
+        HOUR_MAX_TASKS = t; HOUR_MAX_MINS = m; HOUR_ALIGN = alSel; saveState(); close(); render();
       };
     }
     let LIGHT_MAX = (Number(state.lightMax) >= 1 && Number(state.lightMax) <= 999) ? Math.round(Number(state.lightMax)) : 30;
@@ -5061,8 +5091,8 @@
     }
 
     function noteOverHour(newTotal) {
-      if (newTotal > HOUR_MAX_MINS) {
-        showWarningToast(`الساعة عدّت الحد: ${toAr(newTotal)} / ${toAr(HOUR_MAX_MINS)} د (زيادة ${toAr(newTotal - HOUR_MAX_MINS)} د) — دي آخر مهمة`);
+      if (newTotal > hourCap()) {
+        showWarningToast(`الساعة عدّت الحد: ${toAr(newTotal)} / ${toAr(hourCap())} د (زيادة ${toAr(newTotal - hourCap())} د) — دي آخر مهمة`);
       }
     }
     function promoteInboxNow(id, mins) {
@@ -6053,10 +6083,10 @@
             return;
           }
           const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-          if (totalTasksMins >= HOUR_MAX_MINS) {
+          if (totalTasksMins >= hourCap()) {
             swipedInboxId = null;
             renderInboxInsideModal();
-            showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)');
+            showWarningToast('الساعة مكتملة (' + toAr(hourCap()) + ' دقيقة)');
             return;
           }
           const pid = Number(btn.dataset.promote);
@@ -6096,7 +6126,7 @@
           const id = Number(btn.dataset.confirmPromote);
           const minsInp = byId(`promote-mins-${id}`);
           const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-          const freeMins = Math.max(0, HOUR_MAX_MINS - totalTasksMins);
+          const freeMins = Math.max(0, hourCap() - totalTasksMins);
           const rawMins = parseMins(minsInp ? minsInp.value : '0');
           if (!(rawMins > 0) || freeMins <= 0) return;
           const mins = Math.min(60, rawMins);
@@ -6183,7 +6213,7 @@
     function rtnToHour(id) {
       if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
       const totalTasksMins = TASKS.reduce((a, t) => a + t.mins, 0);
-      if (Math.max(0, HOUR_MAX_MINS - totalTasksMins) <= 0) { showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)'); return; }
+      if (Math.max(0, hourCap() - totalTasksMins) <= 0) { showWarningToast('الساعة مكتملة (' + toAr(hourCap()) + ' دقيقة)'); return; }
       const item = ROUTINE.find(x => x.id === id);
       if (!item) return;
       const mins = Math.min(60, item.mins);
@@ -6600,7 +6630,7 @@
           const kind = b.dataset.srHour[0], id = Number(b.dataset.srHour.slice(1));
           if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
           const tot = TASKS.reduce((a, t) => a + t.mins, 0);
-          if (tot >= HOUR_MAX_MINS) { showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)'); return; }
+          if (tot >= hourCap()) { showWarningToast('الساعة مكتملة (' + toAr(hourCap()) + ' دقيقة)'); return; }
           if (kind === 'r') { close(); rtnToHour(id); return; }
           const it = INBOX.find(x => x.id === id); if (!it) return;
           let m = it.mins;
@@ -6945,7 +6975,7 @@
       if (notesBtnEl) notesBtnEl.classList.toggle('is-empty', NOTES.length === 0);
 
       const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-      const freeMins = Math.max(0, HOUR_MAX_MINS - totalTasksMins);
+      const freeMins = Math.max(0, hourCap() - totalTasksMins);
 
       const displayItems = [...TASKS];
       if (freeMins > 0) {
@@ -6960,32 +6990,32 @@
 
 
       if (TASKS.length === 0) {
-        badgeEl.textContent = toAr(HOUR_MAX_MINS) + ' دقيقة فراغ';
+        badgeEl.textContent = toAr(hourCap()) + ' دقيقة فراغ';
         statsEl.textContent = 'مفيش مهام';
       } else {
-        badgeEl.textContent = totalTasksMins > HOUR_MAX_MINS
-          ? `⚠️ ${toAr(totalTasksMins)} / ${toAr(HOUR_MAX_MINS)} د · زيادة ${toAr(totalTasksMins - HOUR_MAX_MINS)} د`
+        badgeEl.textContent = totalTasksMins > hourCap()
+          ? `⚠️ ${toAr(totalTasksMins)} / ${toAr(hourCap())} د · زيادة ${toAr(totalTasksMins - hourCap())} د`
           : (freeMins > 0
             ? `${toAr(totalTasksMins)} د مهام · ${toAr(freeMins)} د فراغ`
             : `${toAr(totalTasksMins)} دقيقة مهام`);
         statsEl.textContent = `${toAr(TASKS.length)}/${toAr(HOUR_MAX_TASKS)} مهام`;
       }
 
-      const graphSum = Math.max(HOUR_MAX_MINS, displayItems.reduce((s, t) => s + t.mins, 0));
+      const graphSum = Math.max(hourCap(), displayItems.reduce((s, t) => s + t.mins, 0));
       stackedEl.innerHTML = displayItems.map(t => {
         const pct = (t.mins / graphSum) * 100;
         return `<div class="stacked-seg" style="width:${pct}%; background:${t.color};" title="${t.label}"></div>`;
       }).join('');
-      const overHour = totalTasksMins > HOUR_MAX_MINS;
+      const overHour = totalTasksMins > hourCap();
       badgeEl.classList.toggle('is-over', overHour);
             statsEl.style.color = '';
       stackedEl.style.boxShadow = overHour ? '0 0 0 1.5px var(--red)' : '';
 
-      const rawFree = HOUR_MAX_MINS - totalTasksMins;
+      const rawFree = hourCap() - totalTasksMins;
       const frState = rawFree > 0 ? 'is-positive' : (rawFree === 0 ? 'is-zero' : 'is-negative');
       const frColor = rawFree > 0 ? 'var(--green)' : (rawFree === 0 ? '#f59e0b' : 'var(--red)');
       const frLabel = rawFree > 0 ? '✨ وقت فراغ' : (rawFree === 0 ? '⏳ مفيش وقت فراغ' : '⚠️ زيادة عن الساعة');
-      const frFillPct = rawFree > 0 ? (freeMins / graphSum) * 100 : (rawFree < 0 ? Math.min(100, (-rawFree / HOUR_MAX_MINS) * 100) : 0);
+      const frFillPct = rawFree > 0 ? (freeMins / graphSum) * 100 : (rawFree < 0 ? Math.min(100, (-rawFree / hourCap()) * 100) : 0);
       const frFillBg = rawFree < 0 ? 'linear-gradient(90deg, #f87171, #ef4444)' : 'linear-gradient(90deg, #34d399, #38bdf8)';
       const frTrackBg = rawFree > 0 ? 'rgba(16, 185, 129, 0.15)' : (rawFree === 0 ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)');
       const freeRowHtml = `
@@ -7478,7 +7508,7 @@
           const rawMins = parseMins(minsInp ? minsInp.value : '');
           if (rawMins > 0) {
             const otherMins = TASKS.reduce((s, x) => x.id === id ? s : s + x.mins, 0);
-            const maxAllowed = Math.max(1, HOUR_MAX_MINS - otherMins);
+            const maxAllowed = Math.max(1, hourCap() - otherMins);
             task.mins = Math.min(maxAllowed, rawMins);
             if (!task.running) task.remainingSec = task.mins * 60;
           }
@@ -7958,10 +7988,10 @@
             return;
           }
           const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-          const freeMins = Math.max(0, HOUR_MAX_MINS - totalTasksMins);
+          const freeMins = Math.max(0, hourCap() - totalTasksMins);
           if (freeMins <= 0) {
             render();
-            showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)');
+            showWarningToast('الساعة مكتملة (' + toAr(hourCap()) + ' دقيقة)');
             return;
           }
           const id = Number(btn.dataset.useRoutine);
@@ -8068,7 +8098,7 @@
     const liveDestBoxEl = document.getElementById('live-dest-box');
     function hourFreeMins() {
       if (TASKS.length >= HOUR_MAX_TASKS) return 0;
-      return Math.max(0, HOUR_MAX_MINS - TASKS.reduce((s, t) => s + t.mins, 0));
+      return Math.max(0, hourCap() - TASKS.reduce((s, t) => s + t.mins, 0));
     }
     function updateLiveMinsLabel() {
       if (liveDest === 'inbox') {
@@ -8168,7 +8198,7 @@
       } else {
         if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
         const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
-        if (totalTasksMins >= HOUR_MAX_MINS) { showWarningToast('الساعة مكتملة (' + toAr(HOUR_MAX_MINS) + ' دقيقة)'); return; }
+        if (totalTasksMins >= hourCap()) { showWarningToast('الساعة مكتملة (' + toAr(hourCap()) + ' دقيقة)'); return; }
         noteOverHour(totalTasksMins + mins);
         TASKS.push({
           id: Date.now(),
@@ -9567,7 +9597,7 @@
     render();
     setInterval(updateHourClock, 1000);
     setInterval(() => {
-      if (checkAndApplyDaily3AMReset(state)) render();
+      if (!pickerActive() && checkAndApplyDaily3AMReset(state)) render();
     }, 30000);
   </script>
 </body>
