@@ -2353,6 +2353,8 @@
     }
 
     function updateHourClock() {
+      const hi = document.getElementById('hour-info');
+      if (hi && typeof hourInfoHtml === 'function') { const t = document.createElement('div'); t.innerHTML = hourInfoHtml(); if (t.firstChild && t.firstChild.outerHTML !== hi.outerHTML) hi.replaceWith(t.firstChild); }
       if (typeof HOUR_ALIGN !== 'undefined' && HOUR_ALIGN) {
         const c = hourCap();
         if (_lastHourCap !== null && c !== _lastHourCap) {
@@ -4880,6 +4882,26 @@
       return Math.max(1, Math.ceil(left - 1e-9));
     }
     let _lastHourCap = null;
+    function clk12(d) { const h = d.getHours(), m = d.getMinutes(); return toAr(h % 12 || 12) + ':' + toAr(String(m).padStart(2, '0')) + ' ' + (h >= 12 ? 'م' : 'ص'); }
+    function hourInfoHtml() {
+      const now = new Date(); const parts = []; let over = false;
+      let endMs = null;
+      if (HOUR_ALIGN) {
+        const pos = (((now.getHours() * 60 + now.getMinutes()) - 180 + 1440) % 1440);
+        const start = new Date(now.getTime() - (pos % HOUR_MAX_MINS) * 60000 - now.getSeconds() * 1000 - now.getMilliseconds());
+        const end = new Date(start.getTime() + Math.min(HOUR_MAX_MINS, 1440 - (pos - pos % HOUR_MAX_MINS)) * 60000);
+        endMs = end.getTime();
+        parts.push(`🕐 ${clk12(start)} ← ${clk12(end)}`);
+      }
+      if (TASKS.length) {
+        const secs = TASKS.reduce((a, t) => a + (typeof t.remainingSec === 'number' ? t.remainingSec : t.mins * 60), 0);
+        const fin = new Date(now.getTime() + secs * 1000);
+        if (endMs !== null && fin.getTime() > endMs + 30000) over = true;
+        parts.push(`المهام ${fmtMinsAr(Math.round(secs / 60))} · تخلص ${clk12(fin)}`);
+      }
+      if (!parts.length) return '';
+      return `<div id="hour-info" style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; font-size:12px; font-weight:700; color:${over ? 'var(--red)' : 'var(--text-soft)'}; padding:4px 2px 0;">${parts.map(x => `<span>${x}</span>`).join('')}</div>`;
+    }
     function openHourSettings() {
       const old = document.getElementById('hourset-dialog'); if (old) old.remove();
       const ov = document.createElement('div');
@@ -7121,7 +7143,7 @@
                 ` : ''}
               </div>
             `;
-          }).join('')) + freeRowHtml;
+          }).join('')) + freeRowHtml + hourInfoHtml();
 
       updateHourClock();
       renderTrackersRoutineView();
