@@ -1404,10 +1404,13 @@
             <span class="inbox-mini-count" id="inbox-launcher-pill">0</span>
           </button>
           <div class="hour-clock" id="hour-clock-hint"></div>
+          <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
           <button type="button" class="inbox-mini-btn" id="open-notes-modal-btn" title="الملاحظات (Notes)">
             <span class="inbox-mini-circle">📝</span>
             <span class="inbox-mini-count" id="notes-launcher-pill">0</span>
           </button>
+          <button type="button" id="pinned-note-btn" hidden style="width:30px; height:30px; border-radius:50%; border:1px solid var(--blue); background:var(--blue-soft); font-size:14px; line-height:1; padding:0; cursor:pointer; flex-shrink:0;">📌</button>
+          </div>
           <div class="sub-stats" id="sub-stats" hidden></div>
           <div class="time-badge" id="remaining-badge" hidden>60 دقيقة فراغ</div>
         </div>
@@ -2701,6 +2704,7 @@
     let COMPLETED = state.completed;
     let NOTE_SECTIONS = state.noteSections;
     let NOTES = Array.isArray(state.notes) ? state.notes : [];
+    let PINNED_NOTE = state.pinnedNote || null;
     let DELEGATES = Array.isArray(state.delegates) ? state.delegates : [];
     // Saved categories that still hold only the built-in placeholder samples get the real defaults
     let AZKAR = (() => {
@@ -2812,6 +2816,7 @@
           principles: PRINCIPLES,
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
           lightMax: LIGHT_MAX,
+          pinnedNote: PINNED_NOTE,
           hourCaps: { tasks: HOUR_MAX_TASKS, mins: HOUR_MAX_MINS, align: HOUR_ALIGN },
           lastReset: state.lastReset
         }));
@@ -3032,6 +3037,7 @@
       render();
     }
     document.getElementById('open-notes-modal-btn').addEventListener('click', openNotesModal);
+    document.getElementById('pinned-note-btn').addEventListener('click', () => { if (PINNED_NOTE != null) openNoteReader(PINNED_NOTE, 'read'); });
     document.getElementById('close-notes-modal').addEventListener('click', closeNotesModal);
     notesModal.addEventListener('click', e => {
       if (e.target === notesModal) closeNotesModal();
@@ -3736,11 +3742,12 @@
                         <div class="inbox-item-outer">
                           <div class="swipe-wrap" data-note-swipe-id="${note.id}">
                             <div class="swipe-actions">
+                              <button type="button" class="icon-btn" data-pin-note="${note.id}" title="تثبيت برة" style="${PINNED_NOTE === note.id ? 'background:var(--blue-soft); color:var(--blue);' : ''}">📌</button>
                               <button type="button" class="icon-btn" data-move-note-sec="${note.id}" title="نقل لقسم آخر">نقل</button>
                               <button type="button" class="icon-btn" data-note-to-inbox="${note.id}" title="تحويل لمهمة في Inbox">للـ Inbox</button>
                               <button type="button" class="icon-btn del" data-del-note="${note.id}" title="حذف">×</button>
                             </div>
-                            <div class="swipe-content" style="transform: translate3d(${isSwiped ? '176px' : '0px'}, 0, 0);">
+                            <div class="swipe-content" style="transform: translate3d(${isSwiped ? '224px' : '0px'}, 0, 0);">
                               <div class="unified-top" style="align-items:flex-start;">
                                 <span class="drag-handle note-drag-handle" title="اسحب للترتيب">⋮⋮</span>
                                 <span class="color-dot color-dot-clickable" style="background:${sec.color || '#4f75ff'}; margin-top:5px;" data-move-note-sec="${note.id}" title="نقل لقسم آخر"></span>
@@ -3828,7 +3835,7 @@
         function onStart(cx, cy, target) {
           if (target.closest('.drag-handle') || target.closest('.color-dot-clickable') || target.closest('button') || target.closest('label')) return false;
           sX = cx; sY = cy;
-          baseOffset = (swipedNoteId === noteId) ? 176 : 0;
+          baseOffset = (swipedNoteId === noteId) ? 224 : 0;
           swiping = false; lockChecked = false;
           return true;
         }
@@ -3841,7 +3848,7 @@
           }
           if (swiping) {
             if (ev && ev.cancelable) ev.preventDefault();
-            content.style.transform = `translate3d(${Math.max(0, Math.min(186, baseOffset + dx))}px, 0, 0)`;
+            content.style.transform = `translate3d(${Math.max(0, Math.min(234, baseOffset + dx))}px, 0, 0)`;
           }
         }
         function onEnd(cx) {
@@ -3849,7 +3856,7 @@
           if (!swiping) return;
           if (baseOffset + (cx - sX) > 60) {
             swipedNoteId = noteId;
-            content.style.transform = 'translate3d(176px, 0, 0)';
+            content.style.transform = 'translate3d(224px, 0, 0)';
             listEl.querySelectorAll('.swipe-wrap').forEach(other => {
               if (other !== wrap) {
                 const oc = other.querySelector('.swipe-content');
@@ -3909,12 +3916,22 @@
         btn.addEventListener('click', () => { movingNoteId = null; renderNotesInsideModal(); });
       });
 
+      listEl.querySelectorAll('[data-pin-note]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.dataset.pinNote);
+          PINNED_NOTE = (PINNED_NOTE === id) ? null : id;
+          swipedNoteId = null; saveState(); render(); renderNotesInsideModal();
+          showInfoToast(PINNED_NOTE === id ? 'الملاحظة اتثبتت برة 📌' : 'اتشال التثبيت');
+        });
+      });
+
       listEl.querySelectorAll('[data-del-note]').forEach(btn => {
         btn.addEventListener('click', () => {
           const id = Number(btn.dataset.delNote);
           const gone = NOTES.find(x => x.id === id);
           if (gone && gone.audio) deleteClip(gone.audio.id);
           NOTES = NOTES.filter(x => x.id !== id);
+          if (PINNED_NOTE === id) PINNED_NOTE = null;
           swipedNoteId = null;
           saveState();
           render();
@@ -6990,6 +7007,13 @@
       document.getElementById('tab-routine').textContent = `Routine (${toAr(remainingRoutineTotal)})`;
       const inboxLauncherPill = document.getElementById('inbox-launcher-pill');
       if (inboxLauncherPill) inboxLauncherPill.textContent = toAr(INBOX.length);
+      (() => {
+        const pb = document.getElementById('pinned-note-btn'); if (!pb) return;
+        const pn = PINNED_NOTE != null ? NOTES.find(n => n.id === PINNED_NOTE) : null;
+        if (!pn && PINNED_NOTE != null) PINNED_NOTE = null;
+        pb.hidden = !pn;
+        if (pn) pb.title = pn.title || (pn.text || '').split('\n')[0] || 'ملاحظة مثبتة';
+      })();
       const notesLauncherPill = document.getElementById('notes-launcher-pill');
       if (notesLauncherPill) notesLauncherPill.textContent = toAr(NOTES.length);
       const inboxBtnEl = document.getElementById('open-inbox-modal-btn');
