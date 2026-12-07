@@ -1620,9 +1620,12 @@
             <span style="font-size:11.5px; font-weight:800; color:var(--blue);">العنوان (هو اللي بيظهر برا في القائمة):</span>
             <input type="text" class="input-field" id="note-edit-title" placeholder="اكتب عنوان الملاحظة..." style="width:100%; font-size:17px; font-weight:900; border-right:4px solid var(--blue);">
           </div>
-          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:6; background:var(--card, #fff); padding:6px 0; margin-top:-6px;">
             <button type="button" class="icon-btn" id="note-fmt-bullet" style="padding:5px 12px; font-size:12.5px;">• نقطة</button>
             <button type="button" class="icon-btn" id="note-fmt-num" style="padding:5px 12px; font-size:12.5px;">1. ترقيم</button>
+            <button type="button" class="icon-btn" id="note-undo-btn" title="رجوع" style="padding:5px 11px; font-size:15px; margin-inline-start:auto;">↶</button>
+            <button type="button" class="icon-btn" id="note-redo-btn" title="قدّام" style="padding:5px 11px; font-size:15px;">↷</button>
+            <span id="note-auto-ind" class="max-hint" style="min-width:0;"></span>
           </div>
           <textarea class="input-field" id="note-edit-body" rows="10" placeholder="اكتب تفاصيل الملاحظة براحتك هنا..." style="width:100%; min-height:220px; line-height:1.7; resize:vertical;"></textarea>
           <div id="note-voice-card" style="display:flex; flex-direction:column; gap:8px; padding:10px 12px; background:var(--item); border:1px solid var(--border); border-radius:14px;">
@@ -3149,6 +3152,27 @@
       }).join('');
     }
 
+    // iOS doesn't scroll a textarea to the caret after a programmatic value change — do it manually
+    function caretToView(ta, skipHist) {
+      if (ta.id === 'note-edit-body' && !skipHist) { try { noteHistPush(); noteAutoSchedule(); } catch (e) {} }
+      const run = () => {
+        try {
+          const cs = getComputedStyle(ta);
+          const lh = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) * 1.6) || 24;
+          const m = document.createElement('div');
+          m.style.cssText = 'position:absolute;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;top:0;left:-9999px;';
+          ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','paddingTop','paddingBottom','paddingLeft','paddingRight','borderLeftWidth','borderRightWidth','boxSizing','direction','textAlign'].forEach(k => m.style[k] = cs[k]);
+          m.style.width = ta.clientWidth + 'px'; m.style.boxSizing = 'content-box';
+          m.style.paddingLeft = cs.paddingLeft; m.style.paddingRight = cs.paddingRight; m.style.width = (ta.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + 'px';
+          m.textContent = ta.value.slice(0, ta.selectionStart) + '\u200b';
+          document.body.appendChild(m);
+          const y = m.scrollHeight - parseFloat(cs.paddingBottom || 0); m.remove();
+          if (y > ta.scrollTop + ta.clientHeight - lh * 0.5) ta.scrollTop = y - ta.clientHeight + lh * 1.6;
+          else if (y - lh < ta.scrollTop) ta.scrollTop = Math.max(0, y - lh * 1.6);
+        } catch (e) {}
+      };
+      run(); setTimeout(run, 30); setTimeout(run, 150);
+    }
     function insertAtNoteCursor(prefix, isNumbered = false) {
       const ta = document.getElementById('note-edit-body');
       if (!ta) return;
@@ -3178,6 +3202,7 @@
       const newPos = start + finalInsert.length;
       ta.focus();
       ta.setSelectionRange(newPos, newPos);
+      caretToView(ta);
     }
 
     document.getElementById('note-fmt-bullet').addEventListener('click', () => insertAtNoteCursor('• ', false));
@@ -3197,14 +3222,14 @@
         e.preventDefault();
         ta.value = before.slice(0, lastNewline + 1) + after;
         const pos = lastNewline + 1;
-        ta.setSelectionRange(pos, pos);
+        ta.setSelectionRange(pos, pos); caretToView(ta);
         return;
       }
       if (/^•\s+.+/.test(currentLine)) {
         e.preventDefault();
         const ins = '\n• ';
         ta.value = before + ins + after;
-        ta.setSelectionRange(start + ins.length, start + ins.length);
+        ta.setSelectionRange(start + ins.length, start + ins.length); caretToView(ta);
         return;
       }
       const m = currentLine.match(/^(\d+)([\.\)])\s+.+/);
@@ -3212,7 +3237,7 @@
         e.preventDefault();
         const ins = `\n${parseInt(m[1], 10) + 1}${m[2]} `;
         ta.value = before + ins + after;
-        ta.setSelectionRange(start + ins.length, start + ins.length);
+        ta.setSelectionRange(start + ins.length, start + ins.length); caretToView(ta);
       }
     });
 
@@ -3569,6 +3594,59 @@
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     });
 
+    // ===== حفظ تلقائي + رجوع/قدّام للنوت =====
+    let noteHist = [], noteHistIdx = -1, noteHistTimer = null, noteAutoTimer = null;
+    const NOTE_HIST_MAX = 100;
+    const noteSnap = () => ({ t: $id('note-edit-title').value, b: $id('note-edit-body').value, s: $id('note-edit-body').selectionStart || 0 });
+    function noteHistReset() { clearTimeout(noteHistTimer); clearTimeout(noteAutoTimer); noteHist = [noteSnap()]; noteHistIdx = 0; noteHistBtns(); const i = $id('note-auto-ind'); if (i) i.textContent = ''; }
+    function noteHistBtns() {
+      const u = $id('note-undo-btn'), r = $id('note-redo-btn'); if (!u || !r) return;
+      u.disabled = noteHistIdx <= 0; r.disabled = noteHistIdx >= noteHist.length - 1;
+      u.style.opacity = u.disabled ? .35 : 1; r.style.opacity = r.disabled ? .35 : 1;
+    }
+    function noteHistPush() {
+      clearTimeout(noteHistTimer);
+      const sn = noteSnap(), top = noteHist[noteHistIdx];
+      if (top && top.t === sn.t && top.b === sn.b) return;
+      noteHist = noteHist.slice(0, noteHistIdx + 1); noteHist.push(sn);
+      if (noteHist.length > NOTE_HIST_MAX) noteHist.shift();
+      noteHistIdx = noteHist.length - 1; noteHistBtns();
+    }
+    function noteAutoSave() {
+      clearTimeout(noteAutoTimer);
+      if (!isNoteEditing()) return;
+      const title = $id('note-edit-title').value.trim(), text = $id('note-edit-body').value.trim();
+      let ex = activeViewNoteId ? NOTES.find(n => n.id === activeViewNoteId) : null;
+      if (!ex) {
+        if (!title && !text) return;
+        const secId = activeNewNoteSecId || NOTE_SECTIONS[0].id;
+        ex = { id: Date.now(), title, text: text || title, sectionId: secId, createdAt: Date.now(), updatedAt: Date.now() };
+        NOTES.unshift(ex); openNoteSections[secId] = true; activeViewNoteId = ex.id;
+      } else {
+        if (!title && !text && !ex.audio && !ex.transcript) return; // مش هنمسح النوت لو الخانات فاضية
+        ex.title = title; ex.text = text || title; ex.updatedAt = Date.now();
+      }
+      saveState();
+      const i = $id('note-auto-ind'); if (i) { i.textContent = '✓ اتحفظ'; }
+    }
+    function noteAutoSchedule() {
+      clearTimeout(noteAutoTimer); const i = $id('note-auto-ind'); if (i) i.textContent = '…';
+      noteAutoTimer = setTimeout(noteAutoSave, 500);
+    }
+    function noteHistApply(sn) {
+      $id('note-edit-title').value = sn.t; const ta = $id('note-edit-body'); ta.value = sn.b;
+      ta.focus(); ta.setSelectionRange(sn.s, sn.s); caretToView(ta, true);
+      noteHistBtns(); noteAutoSchedule();
+    }
+    function noteUndo() { noteHistPush(); if (noteHistIdx > 0) { noteHistIdx--; noteHistApply(noteHist[noteHistIdx]); } }
+    function noteRedo() { if (noteHistIdx < noteHist.length - 1) { noteHistIdx++; noteHistApply(noteHist[noteHistIdx]); } }
+    ['note-undo-btn', 'note-redo-btn'].forEach(id => $id(id).addEventListener('mousedown', e => e.preventDefault()));
+    $id('note-undo-btn').addEventListener('click', noteUndo);
+    $id('note-redo-btn').addEventListener('click', noteRedo);
+    ['note-edit-title', 'note-edit-body'].forEach(id => $id(id).addEventListener('input', () => {
+      clearTimeout(noteHistTimer); noteHistTimer = setTimeout(noteHistPush, 450); noteAutoSchedule();
+    }));
+
     function tryCloseNoteReader() {
       const unsaved = isNoteEditing() && (isVoiceBusy() || (draftAudio && draftAudio.isNew));
       if (!unsaved || Date.now() < closeWarnUntil) { closeNoteReader(); return; }
@@ -3594,6 +3672,7 @@
 
       secBadge.textContent = `القسم: ${sec ? sec.name : ''}`;
 
+      if (mode === 'read') { clearTimeout(noteAutoTimer); clearTimeout(noteHistTimer); }
       if (mode === 'read' && note) {
         headerTitle.textContent = note.title || 'عرض الملاحظة';
         document.getElementById('note-read-title').textContent = note.title || '';
@@ -3610,6 +3689,7 @@
         document.getElementById('note-edit-title').value = note ? (note.title || '') : '';
         document.getElementById('note-edit-body').value = note ? (note.text || '') : '';
         initVoiceDraft(note);
+        setTimeout(noteHistReset, 0);
 
         readPane.classList.add('hidden');
         editPane.classList.remove('hidden');
@@ -3622,6 +3702,8 @@
     }
 
     function closeNoteReader() {
+      try { if (isNoteEditing()) noteAutoSave(); } catch (e) {}
+      clearTimeout(noteAutoTimer); clearTimeout(noteHistTimer);
       abortVoice();
       try { $id('note-read-audio-el').pause(); $id('note-audio-el').pause(); } catch (e) {}
       noteViewModal.classList.add('hidden');
@@ -5303,7 +5385,7 @@
       }).join('');
     }
     function noteChipsHtml() {
-      return `<div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap;"><span class="max-hint">قائمة:</span><button type="button" class="keep-chip" data-note-list="bul" style="font-size:12px; padding:4px 9px;">• نقط</button><button type="button" class="keep-chip" data-note-list="num" style="font-size:12px; padding:4px 9px;">1. ترقيم</button><button type="button" class="keep-chip" data-note-list="chk" style="font-size:12px; padding:4px 9px;">☐ مهام فرعية</button></div>`;
+      return `<div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:6; background:var(--card, #fff); padding:5px 0;"><span class="max-hint">قائمة:</span><button type="button" class="keep-chip" data-note-list="bul" style="font-size:12px; padding:4px 9px;">• نقط</button><button type="button" class="keep-chip" data-note-list="num" style="font-size:12px; padding:4px 9px;">1. ترقيم</button><button type="button" class="keep-chip" data-note-list="chk" style="font-size:12px; padding:4px 9px;">☐ مهام فرعية</button></div>`;
     }
     function bindNoteLists(root) {
       root.querySelectorAll('textarea[id^="edit-"][id*="-note-"]').forEach(noteListBind);
@@ -5342,6 +5424,7 @@
         }
         ta.value = nv; ta.selectionStart = ta.selectionEnd = caret;
         ta.dispatchEvent(new Event('input', { bubbles: true }));
+        caretToView(ta);
       });
     }
     function noteListApply(ta, kind) {
@@ -5355,6 +5438,7 @@
       ta.selectionStart = ta.selectionEnd = ls + pf.length + (le - ls - cut);
       ta.focus();
       ta.dispatchEvent(new Event('input', { bubbles: true }));
+      caretToView(ta);
     }
     function inboxTimeCtl(item) {
       const has = !!item.dueTime;
