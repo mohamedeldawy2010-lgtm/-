@@ -1415,6 +1415,7 @@
           <div class="time-badge" id="remaining-badge" hidden>60 دقيقة فراغ</div>
         </div>
 
+        <div id="prayer-line" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:2px 4px 8px; font-size:12px; font-weight:800; color:var(--blue);"></div>
         <div class="stacked-bar" id="stacked-bar"></div>
 
         <div class="task-list" id="task-list"></div>
@@ -2376,7 +2377,8 @@
     function updateHourClock() {
       const hi = document.getElementById('hour-info');
       if (hi && typeof hourInfoHtml === 'function') { const t = document.createElement('div'); t.innerHTML = hourInfoHtml(); if (t.firstChild && t.firstChild.outerHTML !== hi.outerHTML) hi.replaceWith(t.firstChild); }
-      if (typeof HOUR_ALIGN !== 'undefined' && HOUR_ALIGN) {
+      try { updatePrayerLine(); } catch (e) {}
+      if (typeof HOUR_ALIGN !== 'undefined' && (HOUR_ALIGN || HOUR_PRAYER)) {
         const c = hourCap();
         if (_lastHourCap !== null && c !== _lastHourCap) {
           const ae = document.activeElement;
@@ -2854,7 +2856,7 @@
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
           lightMax: LIGHT_MAX,
           pinnedNote: PINNED_NOTE,
-          hourCaps: { tasks: HOUR_MAX_TASKS, mins: HOUR_MAX_MINS, align: HOUR_ALIGN },
+          hourCaps: { tasks: HOUR_MAX_TASKS, mins: HOUR_MAX_MINS, align: HOUR_ALIGN, prayer: HOUR_PRAYER },
           lastReset: state.lastReset
         }));
       } catch (e) {}
@@ -5007,11 +5009,17 @@
     let HOUR_MAX_MINS = (state.hourCaps && Number(state.hourCaps.mins) >= 5 && Number(state.hourCaps.mins) <= 240) ? Math.round(Number(state.hourCaps.mins)) : 60;
     let HOUR_ALIGN = !!(state.hourCaps && state.hourCaps.align);
     // aligned mode: blocks of HOUR_MAX_MINS starting 03:00; capacity = minutes left until the current block ends
+    let HOUR_PRAYER = !(state.hourCaps && state.hourCaps.prayer === false);
     function hourCap() {
+      const base = hourCapBase();
+      if (!HOUR_PRAYER) return base;
+      try { return Math.max(1, Math.min(base, prMinsTo(new Date()))); } catch (e) { return base; }
+    }
+    function hourCapBase() {
       if (!HOUR_ALIGN) return HOUR_MAX_MINS;
       const now = new Date();
-      const pos = (((now.getHours() * 60 + now.getMinutes()) - 180 + 1440) % 1440) + now.getSeconds() / 60;
-      const left = Math.min(HOUR_MAX_MINS - (pos % HOUR_MAX_MINS), 1440 - pos);
+      const el = now.getMinutes() + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
+      const left = HOUR_MAX_MINS - el;
       return Math.max(1, Math.ceil(left - 1e-9));
     }
     let _lastHourCap = null;
@@ -5020,12 +5028,12 @@
       const now = new Date(); const parts = []; let over = false;
       let endMs = null;
       if (HOUR_ALIGN) {
-        const pos = (((now.getHours() * 60 + now.getMinutes()) - 180 + 1440) % 1440);
-        const start = new Date(now.getTime() - (pos % HOUR_MAX_MINS) * 60000 - now.getSeconds() * 1000 - now.getMilliseconds());
-        const end = new Date(start.getTime() + Math.min(HOUR_MAX_MINS, 1440 - (pos - pos % HOUR_MAX_MINS)) * 60000);
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), 0, 0, 0);
+        const end = new Date(start.getTime() + HOUR_MAX_MINS * 60000);
         endMs = end.getTime();
         parts.push(`🕐 ${clk12(start)} ← ${clk12(end)}`);
       }
+      if (HOUR_PRAYER) { try { const n = prNext(now), mn = prMinsTo(now); if (mn < hourCapBase()) parts.push(`🕌 الفراغ لحد ${PR_NAMES[n.key]} (${prDur(mn)})`); } catch (e) {} }
       if (TASKS.length) {
         const secs = TASKS.reduce((a, t) => a + (typeof t.remainingSec === 'number' ? t.remainingSec : t.mins * 60), 0);
         const fin = new Date(now.getTime() + secs * 1000);
@@ -5039,13 +5047,13 @@
       const old = document.getElementById('hourset-dialog'); if (old) old.remove();
       const ov = document.createElement('div');
       ov.className = 'modal-overlay'; ov.id = 'hourset-dialog'; ov.style.zIndex = '450';
-      ov.innerHTML = `<div class="modal-box" style="max-width:360px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>⚙️</span><h2>إعدادات الساعة الحالية</h2></div><button type="button" class="icon-btn" id="hs-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:16px 18px 18px; line-height:1.6;"><label class="max-hint">أقصى عدد مهام في الساعة</label><input type="text" inputmode="numeric" class="input-field" id="hs-tasks" value="${HOUR_MAX_TASKS}" style="width:100%;"><label class="max-hint">وقت الساعة (بالدقايق)</label><input type="text" inputmode="numeric" class="input-field" id="hs-mins" value="${HOUR_MAX_MINS}" style="width:100%;"><label class="max-hint">الشغل بيبدأ إمتى؟</label><div style="display:flex; gap:8px;"><button type="button" class="keep-chip ${HOUR_ALIGN ? '' : 'is-active'}" id="hs-m-free" style="flex:1; justify-content:center;">وقت حر</button><button type="button" class="keep-chip ${HOUR_ALIGN ? 'is-active' : ''}" id="hs-m-al" style="flex:1; justify-content:center;">على راس الساعة</button></div><div class="max-hint" id="hs-mode-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;"></div><div class="max-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;">وقت الفراغ والعدّادات بتتحسب على الأرقام دي. الافتراضي ٥ مهام و٦٠ دقيقة.</div><div id="hs-err" style="color:var(--red); font-size:13px; font-weight:700; display:none;"></div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="timer-btn" id="hs-ok">حفظ</button><button type="button" class="icon-btn" id="hs-reset">الافتراضي</button><button type="button" class="icon-btn" id="hs-no">إلغاء</button></div></div></div>`;
+      ov.innerHTML = `<div class="modal-box" style="max-width:360px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>⚙️</span><h2>إعدادات الساعة الحالية</h2></div><button type="button" class="icon-btn" id="hs-x">✕</button></div><div style="display:flex; flex-direction:column; gap:12px; padding:16px 18px 18px; line-height:1.6;"><label class="max-hint">أقصى عدد مهام في الساعة</label><input type="text" inputmode="numeric" class="input-field" id="hs-tasks" value="${HOUR_MAX_TASKS}" style="width:100%;"><label class="max-hint">وقت الساعة (بالدقايق)</label><input type="text" inputmode="numeric" class="input-field" id="hs-mins" value="${HOUR_MAX_MINS}" style="width:100%;"><label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800;"><input type="checkbox" id="hs-prayer" ${HOUR_PRAYER ? 'checked' : ''} style="width:20px; height:20px;"> 🕌 احسب الفراغ لحد الصلاة الجاية</label><label class="max-hint">الشغل بيبدأ إمتى؟</label><div style="display:flex; gap:8px;"><button type="button" class="keep-chip ${HOUR_ALIGN ? '' : 'is-active'}" id="hs-m-free" style="flex:1; justify-content:center;">وقت حر</button><button type="button" class="keep-chip ${HOUR_ALIGN ? 'is-active' : ''}" id="hs-m-al" style="flex:1; justify-content:center;">على راس الساعة</button></div><div class="max-hint" id="hs-mode-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;"></div><div class="max-hint" style="white-space:normal; max-width:none; overflow:visible; text-overflow:clip; line-height:1.7;">وقت الفراغ والعدّادات بتتحسب على الأرقام دي. الافتراضي ٥ مهام و٦٠ دقيقة.</div><div id="hs-err" style="color:var(--red); font-size:13px; font-weight:700; display:none;"></div><div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="timer-btn" id="hs-ok">حفظ</button><button type="button" class="icon-btn" id="hs-reset">الافتراضي</button><button type="button" class="icon-btn" id="hs-no">إلغاء</button></div></div></div>`;
       document.body.appendChild(ov);
       let alSel = HOUR_ALIGN;
       const alPaint = () => {
         ov.querySelector('#hs-m-free').classList.toggle('is-active', !alSel);
         ov.querySelector('#hs-m-al').classList.toggle('is-active', alSel);
-        ov.querySelector('#hs-mode-hint').textContent = alSel ? 'اليوم بيبدأ ٣ الصبح، وبيتقسم لفترات بطول الوقت اللي فوق. الفراغ = الوقت اللي فاضل لحد نهاية الفترة الحالية، وبينقص مع الساعة.' : 'الوقت اللي فوق بيتحسب كامل من أي وقت.';
+        ov.querySelector('#hs-mode-hint').textContent = alSel ? 'الفترة بتبدأ من آخر ساعة فاتت (لو الساعة ٦:١٠ تبدأ ٦:٠٠)، وطولها هو الوقت اللي فوق. الفراغ = الوقت اللي فاضل لحد نهايتها، وبينقص مع الساعة.' : 'الوقت اللي فوق بيتحسب كامل من أي وقت.';
       };
       ov.querySelector('#hs-m-free').onclick = () => { alSel = false; alPaint(); };
       ov.querySelector('#hs-m-al').onclick = () => { alSel = true; alPaint(); };
@@ -5061,7 +5069,7 @@
         if (!(t >= 1 && t <= 20)) msg = 'عدد المهام من ١ لـ ٢٠';
         else if (!(m >= 5 && m <= 240)) msg = 'الوقت من ٥ لـ ٢٤٠ دقيقة';
         if (msg) { er.textContent = msg; er.style.display = 'block'; return; }
-        HOUR_MAX_TASKS = t; HOUR_MAX_MINS = m; HOUR_ALIGN = alSel; saveState(); close(); render();
+        HOUR_MAX_TASKS = t; HOUR_MAX_MINS = m; HOUR_ALIGN = alSel; HOUR_PRAYER = ov.querySelector('#hs-prayer').checked; saveState(); close(); render();
       };
     }
     let LIGHT_MAX = (Number(state.lightMax) >= 1 && Number(state.lightMax) <= 999) ? Math.round(Number(state.lightMax)) : 30;
@@ -8901,6 +8909,60 @@
       if (qb && QURAN.run) qb.textContent = '⏱ ' + azFmt(qrElapsed());
       if (QURAN.run) document.querySelectorAll('.qr-tm').forEach(e => { e.textContent = '⏱ ' + azFmt(qrElapsed()); });
     }, 500);
+    // ===== مواعيد الصلاة (حساب محلي — الإسكندرية — طريقة الهيئة المصرية) =====
+    const PR_LAT = 31.2001, PR_LNG = 29.9187;
+    const PR_NAMES = { fajr: 'الفجر', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' };
+    const PR_ORDER = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+    let _prCache = {};
+    function prCalc(date) {
+      const Y = date.getFullYear(), M = date.getMonth(), D = date.getDate(), ck = Y + '-' + M + '-' + D;
+      if (_prCache[ck]) return _prCache[ck];
+      const rad = Math.PI / 180, deg = 180 / Math.PI, fix = (a, b) => { a = a - b * Math.floor(a / b); return a < 0 ? a + b : a; };
+      const jd = Date.UTC(Y, M, D, 12) / 86400000 + 2440587.5, d = jd - 2451545.0;
+      const g = fix(357.529 + 0.98560028 * d, 360), q = fix(280.459 + 0.98564736 * d, 360);
+      const L = fix(q + 1.915 * Math.sin(g * rad) + 0.020 * Math.sin(2 * g * rad), 360), e = 23.439 - 0.00000036 * d;
+      const RA = fix(Math.atan2(Math.cos(e * rad) * Math.sin(L * rad), Math.cos(L * rad)) * deg / 15, 24);
+      const eqt = fix(q / 15 - RA + 12, 24) - 12, decl = Math.asin(Math.sin(e * rad) * Math.sin(L * rad)) * deg;
+      const noon = 12 - PR_LNG / 15 - eqt, sp = Math.sin(PR_LAT * rad), cp = Math.cos(PR_LAT * rad), sd = Math.sin(decl * rad), cd = Math.cos(decl * rad);
+      const T = ang => Math.acos(Math.max(-1, Math.min(1, (-Math.sin(ang * rad) - sp * sd) / (cp * cd)))) * deg / 15;
+      const A = Math.atan(1 / (1 + Math.tan(Math.abs(PR_LAT - decl) * rad))) * deg;
+      const tAsr = Math.acos(Math.max(-1, Math.min(1, (Math.sin(A * rad) - sp * sd) / (cp * cd)))) * deg / 15;
+      const at = h => new Date(Date.UTC(Y, M, D) + Math.round(h * 60) * 60000);
+      const r = { fajr: at(noon - T(19.5)), sunrise: at(noon - T(0.833)), dhuhr: at(noon + 1 / 60), asr: at(noon + tAsr), maghrib: at(noon + T(0.833)), isha: at(noon + T(17.5)) };
+      _prCache[ck] = r; return r;
+    }
+    function prNext(now) {
+      now = now || new Date();
+      const today = prCalc(now);
+      for (const k of PR_ORDER) if (today[k] > now) return { key: k, at: today[k] };
+      const t = new Date(now); t.setDate(t.getDate() + 1);
+      return { key: 'fajr', at: prCalc(t).fajr };
+    }
+    function prMinsTo(now) { const n = prNext(now); return Math.max(0, Math.ceil((n.at - (now || new Date())) / 60000)); }
+    function prDur(mins) { const h = Math.floor(mins / 60), m = mins % 60; return h ? azAr(h) + ' س' + (m ? ' ' + azAr(m) + ' د' : '') : azAr(m) + ' د'; }
+    // أذكار وقتها دلوقتي (ومتعملتش)
+    function prAzkarNow(now) {
+      now = now || new Date(); const t = prCalc(now), today = toDateKey(logicalToday()), out = [];
+      const doneToday = id => AZ_LAST[id] && AZ_LAST[id].d === today;
+      if (now >= t.fajr && now < t.dhuhr && !doneToday('morning')) out.push('morning');
+      if (now >= t.asr && now < t.isha && !doneToday('evening')) out.push('evening');
+      for (const k of PR_ORDER) {
+        if (now >= t[k] && now < new Date(t[k].getTime() + 25 * 60000)) { const l = AZ_LAST.afterprayer; if (!(l && l.t && l.t >= t[k].getTime())) out.push('afterprayer'); break; }
+      }
+      return out;
+    }
+    let _prHtml = '';
+    function updatePrayerLine() {
+      const el = document.getElementById('prayer-line'); if (!el) return;
+      const now = new Date(), n = prNext(now), mins = prMinsTo(now);
+      let html = `<span>🕌 ${PR_NAMES[n.key]} بعد ${prDur(mins)} <span style="opacity:.7;">(${clk12(n.at)})</span></span>`;
+      prAzkarNow(now).forEach(id => { const c = AZKAR_CATS.find(x => x.id === id); html += `<button type="button" data-pr-az="${id}" style="border:0; border-radius:999px; padding:3px 10px; background:rgba(217,119,6,.16); color:#b45309; font:inherit; font-weight:800; font-size:11.5px; cursor:pointer;">⏰ وقت ${c.name}</button>`; });
+      if (html === _prHtml) return; _prHtml = html; el.innerHTML = html;
+    }
+    document.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('[data-pr-az]'); if (!b) return;
+      azkarView = b.dataset.prAz; renderAzkar(); azkarModal.classList.remove('hidden'); azkarBody.scrollTop = 0;
+    });
     const azAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
     function azAgo(key) {
       const n = Math.max(0, -dayDiff(key));
@@ -8918,8 +8980,10 @@
       return parts.join(' : ');
     }
     function azLastHtml(id) {
-      const l = AZ_LAST[id]; if (!l || !l.d) return '';
-      return `<span class="max-hint" style="display:block; font-weight:700;">✓ ${azAgo(l.d)} · ${azDurTxt(l.ms || 0)}</span>`;
+      const l = AZ_LAST[id]; let now = '';
+      try { if (prAzkarNow().includes(id)) now = `<span style="display:block; color:#b45309; font-size:12px; font-weight:800;">⏰ وقتها دلوقتي</span>`; } catch (e) {}
+      if (!l || !l.d) return now;
+      return now + `<span class="max-hint" style="display:block; font-weight:700;">✓ ${azAgo(l.d)} · ${azDurTxt(l.ms || 0)}</span>`;
     }
     function azCelebrate(cat, ms) {
       const box = azkarModal.querySelector('.modal-box');
@@ -9576,7 +9640,7 @@
         azkarBody.scrollTop = 0;
         const doneCat = AZKAR_CATS.find(c => c.id === catId);
         azLogCompleted(doneCat.name, t.acc);
-        try { AZ_LAST[catId] = { d: toDateKey(logicalToday()), ms: t.acc }; saveState(); } catch (e) {}
+        try { AZ_LAST[catId] = { d: toDateKey(logicalToday()), ms: t.acc, t: Date.now() }; saveState(); } catch (e) {}
         azCelebrate(doneCat, t.acc);
         return;
       }
