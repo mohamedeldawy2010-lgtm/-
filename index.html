@@ -8938,6 +8938,12 @@
       const t = new Date(now); t.setDate(t.getDate() + 1);
       return { key: 'fajr', at: prCalc(t).fajr };
     }
+    const PR_GRACE_MIN = 25; // الصلاة الحالية تفضل ظاهرة المدة دي بعد الأذان (نفس مدة أذكار بعد الصلاة)
+    function prCurrent(now) {
+      now = now || new Date(); const t = prCalc(now);
+      for (const k of PR_ORDER) { const end = new Date(t[k].getTime() + PR_GRACE_MIN * 60000); if (now >= t[k] && now < end) return { key: k, at: t[k], end }; }
+      return null;
+    }
     function prMinsTo(now) { const n = prNext(now); return Math.max(0, Math.ceil((n.at - (now || new Date())) / 60000)); }
     function prDur(mins) { const h = Math.floor(mins / 60), m = mins % 60; return h ? azAr(h) + ' س' + (m ? ' ' + azAr(m) + ' د' : '') : azAr(m) + ' د'; }
     // أذكار وقتها دلوقتي (ومتعملتش)
@@ -8948,7 +8954,7 @@
       if (now >= t.fajr && now < t.dhuhr && !doneToday('morning')) out.push('morning');
       if (now >= t.asr && now < t.isha && !doneToday('evening')) out.push('evening');
       for (const k of PR_ORDER) {
-        if (now >= t[k] && now < new Date(t[k].getTime() + 25 * 60000)) { const l = AZ_LAST.afterprayer; if (!(l && l.t && l.t >= t[k].getTime())) out.push('afterprayer'); break; }
+        if (now >= t[k] && now < new Date(t[k].getTime() + PR_GRACE_MIN * 60000)) { const l = AZ_LAST.afterprayer; if (!(l && l.t && l.t >= t[k].getTime())) out.push('afterprayer'); break; }
       }
       return out;
     }
@@ -8956,7 +8962,14 @@
     function updatePrayerLine() {
       const el = document.getElementById('prayer-line'); if (!el) return;
       const now = new Date(), n = prNext(now), mins = prMinsTo(now);
-      let html = `<span>🕌 ${PR_NAMES[n.key]} بعد ${prDur(mins)} <span style="opacity:.7;">(${azAr(clk12(n.at))})</span></span>`;
+      const cur = prCurrent(now);
+      let html;
+      if (cur) {
+        const left = Math.max(1, Math.ceil((cur.end - now) / 60000));
+        html = `<span style="display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; background:rgba(18,167,98,.14); color:var(--green);">🕌 وقت ${PR_NAMES[cur.key]} دلوقتي — قوم صلّي <span style="opacity:.75;">(أذّن ${azAr(clk12(cur.at))} · فاضل ${prDur(left)})</span></span>`;
+      } else {
+        html = `<span>🕌 ${PR_NAMES[n.key]} بعد ${prDur(mins)} <span style="opacity:.7;">(${azAr(clk12(n.at))})</span></span>`;
+      }
       prAzkarNow(now).forEach(id => { const c = AZKAR_CATS.find(x => x.id === id); html += `<button type="button" data-pr-az="${id}" style="border:0; border-radius:999px; padding:3px 10px; background:rgba(217,119,6,.16); color:#b45309; font:inherit; font-weight:800; font-size:11.5px; cursor:pointer;">⏰ وقت ${c.name}</button>`; });
       if (html === _prHtml) return; _prHtml = html; el.innerHTML = html;
     }
