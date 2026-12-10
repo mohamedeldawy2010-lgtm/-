@@ -2759,6 +2759,7 @@
     let JUMUA_STATE = (state.jumua && typeof state.jumua === 'object') ? state.jumua : { week: '', done: {}, sal: 0 };
     let BACKUP_AT = state.backupAt || null; // تاريخ (يوم منطقي) آخر نسخة احتياطية
     const BACKUP_EVERY = 3;
+    let AZ_LAST = (state.azkarLast && typeof state.azkarLast === 'object') ? state.azkarLast : {};
     let BOOKS = Array.isArray(state.books) ? state.books : [];
     let QURAN = Object.assign({ page: 1, acc: 0, sacc: 0, sFrom: 1, sTo: 1, sCount: 0, run: null, khatmat: 0 }, (state.quran && typeof state.quran === 'object') ? state.quran : {});
     let AZKAR_PROGRESS = (state.azkarProgress && typeof state.azkarProgress === 'object') ? state.azkarProgress : { day: '', left: {} };
@@ -2845,6 +2846,7 @@
           azkarProgress: AZKAR_PROGRESS,
           quran: QURAN,
           books: BOOKS,
+          azkarLast: AZ_LAST,
           backupAt: BACKUP_AT,
           jumua: JUMUA_STATE,
           diet: DIET,
@@ -8899,6 +8901,26 @@
       if (qb && QURAN.run) qb.textContent = '⏱ ' + azFmt(qrElapsed());
       if (QURAN.run) document.querySelectorAll('.qr-tm').forEach(e => { e.textContent = '⏱ ' + azFmt(qrElapsed()); });
     }, 500);
+    const azAr = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+    function azAgo(key) {
+      const n = Math.max(0, -dayDiff(key));
+      if (n === 0) return 'النهارده';
+      if (n === 1) return 'إمبارح';
+      if (n === 2) return 'من يومين';
+      return n <= 10 ? 'من ' + azAr(n) + ' أيام' : 'من ' + azAr(n) + ' يوم';
+    }
+    function azDurTxt(ms) {
+      const t = Math.max(0, Math.round(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+      const parts = [];
+      if (h) parts.push(azAr(h) + ' س');
+      if (h || m) parts.push(azAr(m) + ' د');
+      parts.push(azAr(sec) + ' ث');
+      return parts.join(' : ');
+    }
+    function azLastHtml(id) {
+      const l = AZ_LAST[id]; if (!l || !l.d) return '';
+      return `<span class="max-hint" style="display:block; font-weight:700;">✓ ${azAgo(l.d)} · ${azDurTxt(l.ms || 0)}</span>`;
+    }
     function azCelebrate(cat, ms) {
       const box = azkarModal.querySelector('.modal-box');
       const old = box.querySelector('.az-celebrate'); if (old) old.remove();
@@ -9378,7 +9400,7 @@
           const pct = st.total ? Math.round(st.done / st.total * 100) : 0;
           return `<button type="button" class="azkar-cat" data-az-open="${c.id}">
             <span class="ac-icon">${c.icon}</span>
-            <span class="ac-main"><span class="ac-name">${c.name}</span><span class="azkar-bar"><i style="width:${pct}%"></i></span></span>
+            <span class="ac-main"><span class="ac-name">${c.name}</span>${azLastHtml(c.id)}<span class="azkar-bar"><i style="width:${pct}%"></i></span></span>
             <span class="count-pill" dir="ltr">${st.done} / ${st.total}</span>
           </button>`;
         }).join('') + azJumuaCatHtml() + `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px;">
@@ -9554,6 +9576,7 @@
         azkarBody.scrollTop = 0;
         const doneCat = AZKAR_CATS.find(c => c.id === catId);
         azLogCompleted(doneCat.name, t.acc);
+        try { AZ_LAST[catId] = { d: toDateKey(logicalToday()), ms: t.acc }; saveState(); } catch (e) {}
         azCelebrate(doneCat, t.acc);
         return;
       }
