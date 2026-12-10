@@ -2810,7 +2810,19 @@
       COMPLETED = COMPLETED.filter(c => c.completedAt >= cutoff);
     }
 
+    // عدّاد تأجيل المهام: كل مرة تاريخ مهمة (غير متكررة) يتغيّر لتاريخ أبعد
+    let _dateShadow = null;
+    function trackDateMoves() {
+      if (typeof INBOX === 'undefined' || !Array.isArray(INBOX)) return;
+      if (!_dateShadow) { _dateShadow = new Map(INBOX.map(i => [i.id, i.dueDate || ''])); return; }
+      INBOX.forEach(i => {
+        const prev = _dateShadow.get(i.id), cur = i.dueDate || '';
+        if (prev !== undefined && prev && cur && cur > prev && !i.repeat) i.moves = (i.moves || 0) + 1;
+        _dateShadow.set(i.id, cur);
+      });
+    }
     function saveState() {
+      try { trackDateMoves(); } catch (e) {}
       pruneCompleted();
       state.trackers = TRACKERS;
       state.trackersLogs = TRACKERS_LOGS;
@@ -4980,7 +4992,7 @@
       const dd = parseDateKey(item.dueDate);
       const diffB = dayDiff(item.dueDate);
       const short = diffB === 0 ? 'Today' : diffB === 1 ? 'Tomorrow' : fmtDateEn(dd);
-      return `<button type="button" data-pick-day="${item.id}" title="${text} — اضغط لتغيير اليوم" dir="ltr" style="border:none; background:${bg}; color:${color}; font-weight:800; font-size:11px; padding:3px 8px; border-radius:999px; cursor:pointer; font-family:inherit; white-space:nowrap; flex-shrink:0; line-height:1.3; font-variant-numeric:tabular-nums;">${short}</button>`;
+      return `<button type="button" data-pick-day="${item.id}" title="${text} — اضغط لتغيير اليوم" dir="ltr" style="border:none; background:${bg}; color:${color}; font-weight:800; font-size:11px; padding:3px 8px; border-radius:999px; cursor:pointer; font-family:inherit; white-space:nowrap; flex-shrink:0; line-height:1.3; font-variant-numeric:tabular-nums;">${short}${(item0.moves || 0) > 2 ? `<span title="اتأجّلت ${item0.moves} مرات" style="font-size:9px; font-weight:900; opacity:.75; margin-inline-start:3px;">×${item0.moves}</span>` : ''}</button>`;
     }
     // ----- Smart "Today" list + per-day time budget -----
     const TODAY_SEC_ID = '__today__';
