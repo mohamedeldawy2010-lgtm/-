@@ -6927,8 +6927,12 @@
       const f = DIET.fast, last = DIET.fasts[DIET.fasts.length - 1];
       let txt;
       if (f) txt = `<div style="font-size:13px; color:var(--text-soft);">🌙 صايم من ${fastWhen(f.start)}</div><div id="fast-elapsed" data-since="${f.start}" dir="ltr" style="font-size:24px; font-weight:800; color:var(--blue); letter-spacing:.5px; line-height:1.3; font-variant-numeric:tabular-nums;">${fastClock(Date.now() - f.start)}</div>`;
-      else if (last) txt = `<div style="font-size:13px; color:var(--text-soft);">🍽️ وقت الأكل — من ${fastWhen(last.end)}</div><div id="fast-elapsed" data-since="${last.end}" dir="ltr" style="font-size:24px; font-weight:800; color:var(--green); letter-spacing:.5px; line-height:1.3; font-variant-numeric:tabular-nums;">${fastClock(Date.now() - last.end)}</div><div style="color:var(--muted); font-size:12px;">آخر صيام: ${fastDur(last.end - last.start)}</div>`;
+      else if (last) txt = `<div style="font-size:14px; font-weight:700;">⏱ مفيش صيام شغال دلوقتي</div><div style="color:var(--muted); font-size:12px;">آخر صيام: ${fastDur(last.end - last.start)} · انتهى ${fastWhen(last.end)}</div>`;
       else txt = '<div style="font-size:14px; font-weight:700;">⏱ مفيش صيام متسجل لسه</div>';
+      if (!f) {
+        const late = new Date().getHours() >= 18 || new Date().getHours() < 3;
+        txt += `<div style="margin-top:4px; padding:6px 10px; border-radius:10px; background:${late ? 'rgba(217,119,6,.16)' : 'rgba(99,102,241,.10)'}; color:${late ? '#b45309' : 'var(--blue)'}; font-size:12.5px; font-weight:800; line-height:1.6;">${late ? '⏰ دلوقتي وقت تبدأ الصيام — دوس «ابدأ صيام»' : '🌙 افتكر: ابدأ الصيام بعد الساعة ٦ مساءً (بعد المغرب تقريبًا)'}</div>`;
+      }
       const hist = DIET.fasts.slice().reverse();
       const log = fastLogOpen ? `<div style="display:flex; flex-direction:column; gap:6px;">${hist.length ? hist.map(h => `<div style="background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px 11px; display:flex; flex-direction:column; gap:2px;"><div style="font-size:13px; font-weight:800; color:var(--blue);">${fastDur(h.end - h.start)}</div><div style="font-size:12px; color:var(--text-soft); line-height:1.6;">من ${fastStamp(h.start)}</div><div style="font-size:12px; color:var(--text-soft); line-height:1.6;">إلى ${fastStamp(h.end)}</div></div>`).join('') : '<div class="max-hint">مفيش صيام متسجل في آخر ٣٠ يوم</div>'}</div>` : '';
       const main = f
@@ -9587,7 +9591,7 @@
         <div style="display:flex; justify-content:space-between; gap:8px; align-items:baseline;"><span style="font-weight:900; font-size:15px;">${escapeHtml(b.title)}</span>${s.today ? `<span style="font-size:11.5px; font-weight:800; color:var(--green);">اليوم +${s.today}</span>` : ''}</div>
         ${b.author ? `<span class="max-hint" style="white-space:normal;">${escapeHtml(b.author)}</span>` : ''}
         ${bkBar(s.pct, s.done ? 'var(--green)' : '')}
-        <span class="max-hint" style="white-space:normal;">${s.done ? '✓ خلصته' + (b.endDate ? ' · ' + bkDate(b.endDate) : '') : `${s.cur} / ${s.total} صفحة · فاضل ${s.left} · ${s.pct}%`}</span></div>`; };
+        <span class="max-hint" style="white-space:normal;">${s.done ? '✓ خلصته' + (b.endDate ? ' · ' + bkDate(b.endDate) : '') + (b.rating ? ` · <span style="color:var(--amber); font-size:13px;">${'★'.repeat(b.rating)}${'☆'.repeat(5 - b.rating)}</span>` : ' · قيّمه ⭐') : `${s.cur} / ${s.total} صفحة · فاضل ${s.left} · ${s.pct}%`}</span></div>`; };
       const st = bkStreak(), todayAll = BOOKS.reduce((a, b) => a + bkStats(b).today, 0) + bkStats(qBook()).today;
       readingBody.innerHTML = `<div style="display:flex; flex-direction:column; gap:12px;">
         <div style="display:flex; flex-direction:column; gap:8px;">
@@ -9601,7 +9605,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center;"><span style="font-size:12.5px; font-weight:900; color:var(--blue);">📚 قراءة الكتب</span><button type="button" class="timer-btn" id="rd-add" style="padding:6px 12px; font-size:12.5px;">+ كتاب</button></div>
           ${(st || todayAll) ? `<span class="max-hint" style="white-space:normal;">${st ? '🔥 ' + st + ' يوم ورا بعض' : ''}${st && todayAll ? ' · ' : ''}${todayAll ? 'النهارده ' + todayAll + ' صفحة' : ''}</span>` : ''}
           ${reading.map(card).join('') || '<span class="max-hint" style="white-space:normal;">لسه مفيش كتب — دوس «+ كتاب».</span>'}
-          ${finished.length ? `<button type="button" class="icon-btn" id="rd-fin" style="padding:8px; align-self:flex-start;">${readFinOpen ? '▼' : '◀'} خلصتهم ✓ (${finished.length})</button>${readFinOpen ? finished.map(card).join('') : ''}` : ''}
+          ${finished.length ? `<button type="button" class="icon-btn" id="rd-fin" style="padding:8px; align-self:flex-start;">${readFinOpen ? '▼' : '◀'} 📚 مكتبتي — اللي خلصته (${finished.length})</button>${readFinOpen ? finished.map(card).join('') : ''}` : ''}
         </div></div>`;
       document.getElementById('rd-quran').onclick = () => { readView = { quran: true }; renderReading(); };
       document.getElementById('rd-add').onclick = () => { readView = { form: 'new' }; renderReading(); };
@@ -9654,7 +9658,13 @@
           <span style="font-size:12.5px; font-weight:900; color:var(--blue);">وقفت عند صفحة كام؟${s.today ? ` <span style="color:var(--green);">(النهارده +${s.today})</span>` : ''}</span>
           <div style="display:flex; gap:8px; align-items:center;"><input class="input-field" id="bk-cur" type="number" inputmode="numeric" min="0" max="${s.total}" value="${s.cur}" style="flex:1; font-size:18px; font-weight:900; text-align:center;"><button type="button" class="timer-btn" id="bk-upd" style="padding:11px 18px;">✓ سجّل</button></div>
           <div style="display:flex; gap:6px;">${[5, 10, 20, 50].map(n => `<button type="button" class="keep-chip" data-add="${n}" style="flex:1; justify-content:center;">+${n}</button>`).join('')}</div></div>`}
+        ${(!isQ && s.done) ? `<div style="display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid var(--border); border-radius:16px; background:var(--card);">
+          <span style="font-size:12.5px; font-weight:900; color:var(--blue);">⭐ قيّم الكتاب (بيتسجل في مكتبتك)</span>
+          <div style="display:flex; gap:4px; justify-content:center;">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" style="border:0; background:none; font-size:34px; line-height:1; padding:2px 5px; cursor:pointer; color:${n <= (b.rating || 0) ? 'var(--amber)' : 'var(--muted)'};">${n <= (b.rating || 0) ? '★' : '☆'}</button>`).join('')}</div>
+          <textarea id="bk-review" class="input-field" rows="2" placeholder="رأيك في الكتاب في سطرين (اختياري)" style="width:100%; resize:vertical;">${escapeHtml(b.review || '')}</textarea></div>` : ''}
         <div style="display:flex; gap:8px;"><button type="button" class="icon-btn" id="bk-log" style="flex:1; padding:10px;">📅 السجل (${nLog} يوم)</button>${isQ ? '<button type="button" class="icon-btn" id="bk-open-q" style="flex:1; padding:10px;">📖 افتح المصحف</button>' : '<button type="button" class="icon-btn" id="bk-edit" style="flex:1; padding:10px;">✏️ تعديل الكتاب</button>'}</div></div>`;
+      readingBody.querySelectorAll('[data-star]').forEach(x => x.onclick = () => { const n = Number(x.dataset.star); b.rating = (b.rating === n) ? 0 : n; saveState(); renderReading(); });
+      const rv = document.getElementById('bk-review'); if (rv) rv.addEventListener('change', () => { b.review = rv.value.trim(); saveState(); });
       const inp = document.getElementById('bk-cur');
       if (inp) readingBody.querySelectorAll('[data-add]').forEach(x => x.onclick = () => { inp.value = Math.min(s.total, (parseInt(inp.value, 10) || 0) + Number(x.dataset.add)); });
       document.getElementById('bk-log').onclick = () => { readView = Object.assign({}, readView, { log: true }); renderReading(); };
@@ -9672,7 +9682,7 @@
         } else {
           b.log = b.log || []; let e = b.log.find(x => x.d === bkToday()); if (!e) { e = { d: bkToday(), pages: 0, to: 0 }; b.log.push(e); }
           e.pages = Math.max(0, e.pages + delta); e.to = np; b.page = np; if (!b.startDate) b.startDate = bkToday();
-          if (np >= s.total) { if (!b.endDate) b.endDate = bkToday(); msg = 'مبروك، خلصت «' + b.title + '» 🎉'; } else if (b.endDate) b.endDate = null;
+          if (np >= s.total) { if (!b.endDate) b.endDate = bkToday(); msg = 'مبروك، خلصت «' + b.title + '» 🎉 قيّمه تحت ⭐'; } else if (b.endDate) b.endDate = null;
         }
         saveState(); showInfoToast(msg); renderReading();
       };
