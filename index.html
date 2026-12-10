@@ -1502,7 +1502,7 @@
         <div style="display:flex; gap:6px; align-items:center;">
           <button type="button" class="icon-btn" id="toggle-completed" title="المهام المكتملة (آخر 48 ساعة)" style="padding:0; width:34px; height:34px; border-radius:50%; font-size:13px; font-weight:800; color:var(--green); border:1.5px solid var(--green);">0</button>
  <button type="button" class="icon-btn" id="hour-settings-btn" title="إعدادات الساعة الحالية" style="padding:6px 10px; font-size:15px;">⚙️</button>
-          <button type="button" class="icon-btn" id="open-backup-btn" title="نقل أو حفظ نسخة احتياطية" style="padding:6px 10px; font-size:15px;">💾</button>
+          <button type="button" class="icon-btn" id="open-backup-btn" title="نقل أو حفظ نسخة احتياطية" style="padding:6px 10px; font-size:15px; position:relative;">💾<span id="backup-badge" style="position:absolute; top:-7px; inset-inline-end:-7px; min-width:18px; height:18px; padding:0 4px; box-sizing:border-box; border-radius:999px; background:var(--green); color:#fff; font-size:11px; font-weight:900; line-height:18px; text-align:center; font-variant-numeric:tabular-nums; pointer-events:none;"></span></button>
           <button type="button" class="icon-btn" id="refresh-app-btn" title="تحديث نسخة التطبيق" style="padding:6px 10px; font-size:15px;">↻</button>
         </div>
       </div>
@@ -1748,6 +1748,7 @@
         <div class="sub-stats">انقل كل مهامك وإعداداتك وسجلاتك بين الأيقونة القديمة والجديدة في خطوتين:</div>
         <button type="button" class="timer-btn" id="export-backup-btn" style="padding:10px 14px; font-size:13px;">📤 1. نسخ كل بياناتي الحالية</button>
         <div id="export-backup-status" style="font-size:12px; font-weight:700; color:var(--green); text-align:center;"></div>
+        <div id="backup-last-status" style="font-size:12px; font-weight:700; color:var(--muted); text-align:center;"></div>
         <div style="border-top:1px dashed var(--border); padding-top:10px; display:flex; flex-direction:column; gap:8px;">
           <div class="sub-stats" style="margin:0;">📥 2. الصق النسخة هنا للاستعادة في الأيقونة الجديدة:</div>
           <textarea class="input-field" id="import-backup-text" rows="3" placeholder="الصق كود النسخة الاحتياطية هنا..." style="width:100%; font-size:14px; direction:ltr;"></textarea>
@@ -2756,6 +2757,8 @@
     DIET.fasts = DIET.fasts.filter(f => f && typeof f.end === 'number' && f.end >= Date.now() - 30 * 864e5);
     DIET.limits = Object.assign({}, DIET_DEFAULT_LIMITS, DIET.limits || {});
     let JUMUA_STATE = (state.jumua && typeof state.jumua === 'object') ? state.jumua : { week: '', done: {}, sal: 0 };
+    let BACKUP_AT = state.backupAt || null; // تاريخ (يوم منطقي) آخر نسخة احتياطية
+    const BACKUP_EVERY = 3;
     let BOOKS = Array.isArray(state.books) ? state.books : [];
     let QURAN = Object.assign({ page: 1, acc: 0, sacc: 0, sFrom: 1, sTo: 1, sCount: 0, run: null, khatmat: 0 }, (state.quran && typeof state.quran === 'object') ? state.quran : {});
     let AZKAR_PROGRESS = (state.azkarProgress && typeof state.azkarProgress === 'object') ? state.azkarProgress : { day: '', left: {} };
@@ -2830,6 +2833,7 @@
           azkarProgress: AZKAR_PROGRESS,
           quran: QURAN,
           books: BOOKS,
+          backupAt: BACKUP_AT,
           jumua: JUMUA_STATE,
           diet: DIET,
           principles: PRINCIPLES,
@@ -7111,6 +7115,7 @@
       document.getElementById('tab-routine').textContent = `Routine (${toAr(remainingRoutineTotal)})`;
       const inboxLauncherPill = document.getElementById('inbox-launcher-pill');
       if (inboxLauncherPill) inboxLauncherPill.textContent = toAr(INBOX.length);
+      try { updateBackupBadge(); } catch (e) {}
       (() => {
         const pb = document.getElementById('pinned-note-btn'); if (!pb) return;
         const pn = PINNED_NOTE != null ? NOTES.find(n => n.id === PINNED_NOTE) : null;
@@ -8483,17 +8488,35 @@
     });
 
     // Backup / Restore Modal
+    function backupLeft() {
+      if (!BACKUP_AT) return 0;
+      const since = Math.round((logicalToday() - parseDateKey(BACKUP_AT)) / 86400000);
+      return Math.max(0, BACKUP_EVERY - Math.max(0, since));
+    }
+    function updateBackupBadge() {
+      const el = document.getElementById('backup-badge'); if (!el) return;
+      const n = backupLeft();
+      el.textContent = n; el.style.background = n === 0 ? 'var(--red)' : (n === 1 ? 'var(--amber)' : 'var(--green)');
+      el.title = n === 0 ? 'وقت النسخة الاحتياطية' : 'فاضل ' + n + ' يوم على النسخة الاحتياطية';
+      const st = document.getElementById('backup-last-status');
+      if (st) st.textContent = BACKUP_AT ? 'آخر نسخة: ' + parseDateKey(BACKUP_AT).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' · الجاية بعد ' + backupLeft() + ' يوم' : 'لسه ماعملتش نسخة احتياطية.';
+    }
+    setTimeout(() => { try { updateBackupBadge(); if (backupLeft() === 0) showWarningToast('💾 وقت النسخة الاحتياطية — دوس 💾 وانسخ بياناتك'); } catch (e) {} }, 2500);
+    setInterval(() => { try { updateBackupBadge(); } catch (e) {} }, 60000);
     const backupModal = document.getElementById('modal-backup');
     document.getElementById('open-backup-btn').addEventListener('click', () => {
       document.getElementById('export-backup-status').textContent = '';
       document.getElementById('import-backup-text').value = '';
+      updateBackupBadge();
       backupModal.classList.remove('hidden');
     });
     document.getElementById('close-backup-modal').addEventListener('click', () => backupModal.classList.add('hidden'));
     backupModal.addEventListener('click', e => { if (e.target === backupModal) backupModal.classList.add('hidden'); });
 
     document.getElementById('export-backup-btn').addEventListener('click', async () => {
+      BACKUP_AT = toDateKey(logicalToday());
       saveState();
+      updateBackupBadge();
       const raw = localStorage.getItem(STORAGE_KEY) || '{}';
       const statusEl = document.getElementById('export-backup-status');
       try {
