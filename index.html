@@ -1452,7 +1452,7 @@
       <!-- Azkar / Quran khatma shortcuts -->
       <div style="display:flex; gap:10px;">
         <button type="button" id="open-azkar-btn" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:16px 10px; border-radius:22px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:inherit; font-size:16px; font-weight:800; cursor:pointer;">🤲 الأذكار</button>
-        <button type="button" id="open-quran-btn" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:16px 10px; border-radius:22px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:inherit; font-size:16px; font-weight:800; cursor:pointer;">📖 ختمة القرآن</button>
+        <button type="button" id="open-quran-btn" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:16px 10px; border-radius:22px; border:1px solid var(--border); background:var(--card); color:var(--text); font-family:inherit; font-size:16px; font-weight:800; cursor:pointer;">📖 القراءة 📚</button>
       </div>
       <!-- Principles: شفرة السلام والسكينة -->
       <div class="prio-group" id="principles-card" style="margin-bottom:0;"></div>
@@ -1783,6 +1783,20 @@
       <div class="modal-foot">
         <button type="button" class="icon-btn" id="print-pdf-btn">📄 تنزيل / طباعة PDF</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Reading -->
+  <div class="modal-overlay hidden" id="modal-reading">
+    <div class="modal-box" style="max-width: 560px;">
+      <div class="modal-head">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <button type="button" class="icon-btn hidden" id="reading-back" title="رجوع" style="padding:6px 10px;">→</button>
+          <h2 id="reading-title" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">📚 القراءة</h2>
+        </div>
+        <button type="button" class="icon-btn" id="close-reading" style="padding: 6px 12px; font-size: 14px;">✕</button>
+      </div>
+      <div class="modal-body" id="reading-body"></div>
     </div>
   </div>
 
@@ -2742,6 +2756,7 @@
     DIET.fasts = DIET.fasts.filter(f => f && typeof f.end === 'number' && f.end >= Date.now() - 30 * 864e5);
     DIET.limits = Object.assign({}, DIET_DEFAULT_LIMITS, DIET.limits || {});
     let JUMUA_STATE = (state.jumua && typeof state.jumua === 'object') ? state.jumua : { week: '', done: {}, sal: 0 };
+    let BOOKS = Array.isArray(state.books) ? state.books : [];
     let QURAN = Object.assign({ page: 1, acc: 0, sacc: 0, sFrom: 1, sTo: 1, sCount: 0, run: null, khatmat: 0 }, (state.quran && typeof state.quran === 'object') ? state.quran : {});
     let AZKAR_PROGRESS = (state.azkarProgress && typeof state.azkarProgress === 'object') ? state.azkarProgress : { day: '', left: {} };
     let TRACKERS = state.trackers;
@@ -2814,6 +2829,7 @@
           azkar: AZKAR,
           azkarProgress: AZKAR_PROGRESS,
           quran: QURAN,
+          books: BOOKS,
           jumua: JUMUA_STATE,
           diet: DIET,
           principles: PRINCIPLES,
@@ -9099,10 +9115,11 @@
     function qrComplete(p) {
       const was = QURAN.page;
       QURAN.page = Math.max(QURAN.page, p + 1);
+      try { qrLog(was, QURAN.page); } catch (e) {}
       QURAN.sCount = (QURAN.sCount || 0) + 1;
       QURAN.sTo = p;
       const khatma = was <= QURAN_PAGES && QURAN.page > QURAN_PAGES;
-      if (khatma) QURAN.khatmat = (QURAN.khatmat || 0) + 1;
+      if (khatma) { QURAN.khatmat = (QURAN.khatmat || 0) + 1; try { qrFinishKhatma(); } catch (e) {} }
       return khatma;
     }
     function renderQuran() { if (azkarView === 'quran-read') renderQuranRead(); else renderQuranList(); }
@@ -9188,15 +9205,15 @@
       sc.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { e.preventDefault(); setZoom(z0 * dist(e) / d0); } }, { passive: false });
       sc.addEventListener('touchend', e => { if (e.touches.length < 2) d0 = 0; });
       const sp = document.getElementById('qr-setpos');
-      if (sp) sp.addEventListener('click', () => { QURAN.page = page; saveState(); renderAzkar(); qrToast('اتثبّت مكانك عند صفحة ' + page + ' 🔖'); });
+      if (sp) sp.addEventListener('click', () => { try { qrLog(QURAN.page, page); } catch (e) {} QURAN.page = page; saveState(); renderAzkar(); qrToast('اتثبّت مكانك عند صفحة ' + page + ' 🔖'); });
       const goPage = n => { QR_VIEW = n; renderAzkar(); };
       const pv = document.getElementById('qr-prev'); if (pv) pv.addEventListener('click', () => goPage(page - 1));
       const nx = document.getElementById('qr-next'); if (nx) nx.addEventListener('click', () => goPage(page + 1));
       const en = document.getElementById('qr-end');
       if (en) en.addEventListener('click', () => {
         let msg;
-        if (page === QURAN_PAGES) { QURAN.khatmat = (QURAN.khatmat || 0) + 1; QURAN.page = 1; msg = 'ما شاء الله، ختمة مباركة 🎉 — المكان رجع لأول المصحف'; }
-        else { QURAN.page = page; msg = 'اتثبّت مكانك عند صفحة ' + page + ' 🔖'; }
+        if (page === QURAN_PAGES) { try { qrLog(QURAN.page, QURAN_PAGES + 1); qrFinishKhatma(); } catch (e) {} QURAN.khatmat = (QURAN.khatmat || 0) + 1; QURAN.page = 1; msg = 'ما شاء الله، ختمة مباركة 🎉 — المكان رجع لأول المصحف'; }
+        else { try { qrLog(QURAN.page, page); } catch (e) {} QURAN.page = page; msg = 'اتثبّت مكانك عند صفحة ' + page + ' 🔖'; }
         saveState(); renderAzkar(); qrToast(msg);
       });
       document.getElementById('qr-fsb').addEventListener('click', () => { QR_FS = true; qrFsBuild(page, false); });
@@ -9517,13 +9534,161 @@
     }
     (function () { let v = false; try { v = localStorage.getItem('azkar_full') === '1'; } catch (e) {} setAzkarFull(v, false); })();
     document.getElementById('azkar-full-btn').addEventListener('click', () => setAzkarFull(!azkarModal.classList.contains('azkar-full'), true));
-    document.getElementById('open-quran-btn').addEventListener('click', () => {
+    // ===== القراءة: ختمة القرآن + قراءة الكتب =====
+    const readingModal = document.getElementById('modal-reading');
+    const readingBody = document.getElementById('reading-body');
+    let readView = null; // null = home | {book:id} | {form:'new'} | {form:id}
+    const bkToday = () => toDateKey(logicalToday());
+    const bkDate = k => { if (!k) return ''; return parseDateKey(k).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+    const bkDow = k => parseDateKey(k).toLocaleDateString('ar-EG', { weekday: 'long' });
+    const bkPages = b => Math.max(1, Number(b.pages) || 1);
+    function bkStats(b) {
+      const total = bkPages(b), cur = Math.min(total, Math.max(0, Number(b.page) || 0));
+      const log = (b.log || []).filter(x => x.pages > 0);
+      const sum = log.reduce((a, x) => a + x.pages, 0);
+      const days = log.length, avg = days ? sum / days : 0;
+      const left = total - cur, pct = Math.round(cur / total * 100);
+      let eta = null; if (avg > 0 && left > 0) { const d = logicalToday(); d.setDate(d.getDate() + Math.ceil(left / avg)); eta = toDateKey(d); }
+      const t = (b.log || []).find(x => x.d === bkToday());
+      return { total, cur, left, pct, avg, days, eta, today: t ? t.pages : 0, done: cur >= total };
+    }
+    function bkStreak() {
+      const set = new Set(); BOOKS.forEach(b => (b.log || []).forEach(x => { if (x.pages > 0) set.add(x.d); })); (QURAN.log || []).forEach(x => { if (x.pages > 0) set.add(x.d); });
+      let n = 0; const d = logicalToday();
+      if (!set.has(toDateKey(d))) d.setDate(d.getDate() - 1);
+      while (set.has(toDateKey(d))) { n++; d.setDate(d.getDate() - 1); }
+      return n;
+    }
+    function bkBar(pct, color) { return `<div class="azkar-bar" style="height:8px;"><i style="width:${pct}%; ${color ? 'background:' + color + ';' : ''}"></i></div>`; }
+    let readFinOpen = false;
+    function qBook() { return { title: 'ختمة القرآن', author: '', pages: QURAN_PAGES, page: Math.min(QURAN_PAGES, Math.max(0, QURAN.page - 1)), startDate: QURAN.startDate || ((QURAN.log || []).filter(x => x.pages > 0).map(x => x.d).sort()[0]) || bkToday(), log: (QURAN.log || []).filter(x => !QURAN.startDate || x.d >= QURAN.startDate) }; }
+    // تسجيل صفحات القرآن (delta موجب/سالب) على يوم النهارده
+    function qrLog(prev, np) {
+      const d = Math.min(np, QURAN_PAGES + 1) - Math.min(prev, QURAN_PAGES + 1); if (!d) return;
+      QURAN.log = QURAN.log || []; let e = QURAN.log.find(x => x.d === bkToday());
+      if (!e) { e = { d: bkToday(), pages: 0, to: 0 }; QURAN.log.push(e); }
+      e.pages = Math.max(0, e.pages + d); e.to = Math.min(QURAN_PAGES, Math.max(0, np - 1));
+      if (!QURAN.startDate && d > 0) QURAN.startDate = bkToday();
+    }
+    function qrFinishKhatma() { QURAN.hist = QURAN.hist || []; QURAN.hist.push({ s: QURAN.startDate || bkToday(), e: bkToday() }); QURAN.startDate = null; }
+    function renderReading() {
+      const back = document.getElementById('reading-back');
+      back.classList.toggle('hidden', readView === null);
+      if (readView === null) { document.getElementById('reading-title').textContent = '📚 القراءة'; readingHome(); }
+      else if (readView.log) readingLog();
+      else if (readView.form) readingForm();
+      else readingBook();
+      readingBody.scrollTop = 0;
+    }
+    function readingHome() {
+      const qb = qBook(), qs = bkStats(qb);
+      const reading = BOOKS.filter(b => !bkStats(b).done), finished = BOOKS.filter(b => bkStats(b).done);
+      const card = b => { const s = bkStats(b); return `<div data-bk="${b.id}" style="padding:12px 14px; border:1px solid var(--border); border-radius:16px; background:var(--card); cursor:pointer; display:flex; flex-direction:column; gap:7px;">
+        <div style="display:flex; justify-content:space-between; gap:8px; align-items:baseline;"><span style="font-weight:900; font-size:15px;">${escapeHtml(b.title)}</span>${s.today ? `<span style="font-size:11.5px; font-weight:800; color:var(--green);">اليوم +${s.today}</span>` : ''}</div>
+        ${b.author ? `<span class="max-hint" style="white-space:normal;">${escapeHtml(b.author)}</span>` : ''}
+        ${bkBar(s.pct, s.done ? 'var(--green)' : '')}
+        <span class="max-hint" style="white-space:normal;">${s.done ? '✓ خلصته' + (b.endDate ? ' · ' + bkDate(b.endDate) : '') : `${s.cur} / ${s.total} صفحة · فاضل ${s.left} · ${s.pct}%`}</span></div>`; };
+      const st = bkStreak(), todayAll = BOOKS.reduce((a, b) => a + bkStats(b).today, 0) + bkStats(qBook()).today;
+      readingBody.innerHTML = `<div style="display:flex; flex-direction:column; gap:12px;">
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div style="font-size:12.5px; font-weight:900; color:var(--blue);">📖 القرآن</div>
+          <div id="rd-quran" style="padding:12px 14px; border:1px solid var(--border); border-radius:16px; background:var(--card); cursor:pointer; display:flex; flex-direction:column; gap:7px;">
+            <div style="display:flex; justify-content:space-between;"><span style="font-weight:900; font-size:15px;">ختمة القرآن</span><span style="display:flex; gap:8px;">${qs.today ? `<span style="font-size:11.5px; font-weight:800; color:var(--green);">اليوم +${qs.today}</span>` : ''}${QURAN.khatmat ? `<span class="max-hint">ختمات: ${QURAN.khatmat}</span>` : ''}</span></div>
+            ${bkBar(qs.pct)}
+            <span class="max-hint">${qs.cur} / ${QURAN_PAGES} صفحة · فاضل ${qs.left} · ${qs.pct}%</span></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center;"><span style="font-size:12.5px; font-weight:900; color:var(--blue);">📚 قراءة الكتب</span><button type="button" class="timer-btn" id="rd-add" style="padding:6px 12px; font-size:12.5px;">+ كتاب</button></div>
+          ${(st || todayAll) ? `<span class="max-hint" style="white-space:normal;">${st ? '🔥 ' + st + ' يوم ورا بعض' : ''}${st && todayAll ? ' · ' : ''}${todayAll ? 'النهارده ' + todayAll + ' صفحة' : ''}</span>` : ''}
+          ${reading.map(card).join('') || '<span class="max-hint" style="white-space:normal;">لسه مفيش كتب — دوس «+ كتاب».</span>'}
+          ${finished.length ? `<button type="button" class="icon-btn" id="rd-fin" style="padding:8px; align-self:flex-start;">${readFinOpen ? '▼' : '◀'} خلصتهم ✓ (${finished.length})</button>${readFinOpen ? finished.map(card).join('') : ''}` : ''}
+        </div></div>`;
+      document.getElementById('rd-quran').onclick = () => { readView = { quran: true }; renderReading(); };
+      document.getElementById('rd-add').onclick = () => { readView = { form: 'new' }; renderReading(); };
+      const fb = document.getElementById('rd-fin'); if (fb) fb.onclick = () => { readFinOpen = !readFinOpen; renderReading(); };
+      readingBody.querySelectorAll('[data-bk]').forEach(el => el.onclick = () => { readView = { book: Number(el.dataset.bk) }; renderReading(); });
+    }
+    function readingLog() {
+      const isQ = !!readView.quran, b = isQ ? qBook() : BOOKS.find(x => x.id === readView.book);
+      if (!b) { readView = null; renderReading(); return; }
+      document.getElementById('reading-title').textContent = '📅 سجل ' + b.title;
+      const log = (b.log || []).filter(x => x.pages > 0).sort((a, c) => c.d.localeCompare(a.d)), mx = Math.max(1, ...log.map(x => x.pages));
+      const sum = log.reduce((a, x) => a + x.pages, 0);
+      readingBody.innerHTML = `<div style="display:flex; flex-direction:column; gap:8px;"><span class="max-hint">${log.length} يوم · ${sum} صفحة</span>
+        ${log.map(x => `<div style="display:flex; align-items:center; gap:8px; font-size:12.5px;"><span style="flex:0 0 92px; font-weight:700; white-space:nowrap;">${bkDow(x.d)} ${bkDate(x.d)}</span><div style="flex:1;">${bkBar(Math.round(x.pages / mx * 100), 'var(--green)')}</div><span style="flex:0 0 118px; font-weight:800; white-space:nowrap;">+${x.pages} ص${x.to ? ' · وقفت ' + x.to : ''}</span></div>`).join('') || '<span class="max-hint">لسه مفيش سجل.</span>'}</div>`;
+    }
+    function readingForm() {
+      const isNew = readView.form === 'new', b = isNew ? { title: '', author: '', pages: '', startDate: bkToday() } : BOOKS.find(x => x.id === readView.form);
+      if (!b) { readView = null; renderReading(); return; }
+      document.getElementById('reading-title').textContent = isNew ? '➕ كتاب جديد' : '✏️ تعديل الكتاب';
+      const f = (lbl, id, val, type, extra) => `<label style="display:flex; flex-direction:column; gap:4px;"><span style="font-size:11.5px; font-weight:800; color:var(--blue);">${lbl}</span><input class="input-field" id="${id}" type="${type || 'text'}" value="${escapeHtml(String(val == null ? '' : val))}" ${extra || ''} style="width:100%;"></label>`;
+      readingBody.innerHTML = `<div style="display:flex; flex-direction:column; gap:12px;">
+        ${f('اسم الكتاب', 'bk-title', b.title)}${f('اسم الكاتب', 'bk-author', b.author)}${f('عدد الصفحات', 'bk-pages', b.pages, 'number', 'inputmode="numeric" min="1"')}
+        ${f('تاريخ البداية', 'bk-start', b.startDate || '', 'date')}${isNew ? '' : f('تاريخ النهاية (لو خلصته)', 'bk-end', b.endDate || '', 'date')}
+        <div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="bk-save" style="flex:1; padding:11px;">حفظ</button>${isNew ? '' : '<button type="button" class="icon-btn" id="bk-del" style="padding:11px 14px; color:var(--red);">🗑 حذف</button>'}</div></div>`;
+      document.getElementById('bk-save').onclick = () => {
+        const title = document.getElementById('bk-title').value.trim(), pages = parseInt(document.getElementById('bk-pages').value, 10);
+        if (!title) { showWarningToast('اكتب اسم الكتاب'); return; }
+        if (!(pages > 0)) { showWarningToast('اكتب عدد الصفحات'); return; }
+        const author = document.getElementById('bk-author').value.trim(), startDate = document.getElementById('bk-start').value || bkToday();
+        if (isNew) { const nb = { id: Date.now(), title, author, pages, page: 0, startDate, endDate: null, log: [] }; BOOKS.unshift(nb); saveState(); readView = { book: nb.id }; }
+        else { b.title = title; b.author = author; b.pages = pages; b.startDate = startDate; b.endDate = document.getElementById('bk-end').value || null; if (b.page > pages) b.page = pages; saveState(); readView = { book: b.id }; }
+        renderReading();
+      };
+      const del = document.getElementById('bk-del');
+      if (del) del.onclick = () => askOk('حذف الكتاب؟', 'الكتاب وسجل قراءته هيتمسحوا.', 'حذف', () => { BOOKS = BOOKS.filter(x => x.id !== b.id); saveState(); readView = null; renderReading(); });
+    }
+    function readingBook() {
+      const isQ = !!readView.quran, b = isQ ? qBook() : BOOKS.find(x => x.id === readView.book); if (!b) { readView = null; renderReading(); return; }
+      const s = bkStats(b);
+      document.getElementById('reading-title').textContent = isQ ? '📖 ختمة القرآن' : '📚 ' + b.title;
+      const nLog = (b.log || []).filter(x => x.pages > 0).length;
+      const chip = (a, v) => `<span style="display:inline-flex; gap:5px; padding:5px 10px; border-radius:999px; background:var(--card-muted); font-size:12px; font-weight:800;"><span style="color:var(--muted);">${a}</span>${v}</span>`;
+      readingBody.innerHTML = `<div style="display:flex; flex-direction:column; gap:12px;">
+        ${b.author ? `<span class="max-hint" style="white-space:normal;">✍️ ${escapeHtml(b.author)}</span>` : ''}
+        <div style="display:flex; flex-direction:column; gap:6px;">${bkBar(s.pct, s.done ? 'var(--green)' : '')}
+          <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800;"><span>${s.cur} / ${s.total} صفحة</span><span>${s.done ? '✓ خلصته' : 'فاضل ' + s.left + ' · ' + s.pct + '%'}</span></div></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${chip('بدأت', bkDate(b.startDate))}${b.endDate ? chip('خلصت', bkDate(b.endDate)) : ''}${s.avg ? chip('المتوسط', Math.round(s.avg) + ' ص/يوم') : ''}${s.eta ? chip('هتخلص تقريبًا', bkDate(s.eta)) : ''}${s.eta ? chip('فاضل', Math.ceil(s.left / s.avg) + ' يوم') : ''}${isQ ? chip('النهارده', '+' + s.today + ' ص') : ''}${s.days ? chip('أيام قراءة', s.days) : ''}${isQ && QURAN.khatmat ? chip('ختمات', QURAN.khatmat) : ''}</div>
+        ${isQ ? '' : `<div style="display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid var(--border); border-radius:16px; background:var(--card);">
+          <span style="font-size:12.5px; font-weight:900; color:var(--blue);">وقفت عند صفحة كام؟${s.today ? ` <span style="color:var(--green);">(النهارده +${s.today})</span>` : ''}</span>
+          <div style="display:flex; gap:8px; align-items:center;"><input class="input-field" id="bk-cur" type="number" inputmode="numeric" min="0" max="${s.total}" value="${s.cur}" style="flex:1; font-size:18px; font-weight:900; text-align:center;"><button type="button" class="timer-btn" id="bk-upd" style="padding:11px 18px;">✓ سجّل</button></div>
+          <div style="display:flex; gap:6px;">${[5, 10, 20, 50].map(n => `<button type="button" class="keep-chip" data-add="${n}" style="flex:1; justify-content:center;">+${n}</button>`).join('')}</div></div>`}
+        <div style="display:flex; gap:8px;"><button type="button" class="icon-btn" id="bk-log" style="flex:1; padding:10px;">📅 السجل (${nLog} يوم)</button>${isQ ? '<button type="button" class="icon-btn" id="bk-open-q" style="flex:1; padding:10px;">📖 افتح المصحف</button>' : '<button type="button" class="icon-btn" id="bk-edit" style="flex:1; padding:10px;">✏️ تعديل الكتاب</button>'}</div></div>`;
+      const inp = document.getElementById('bk-cur');
+      if (inp) readingBody.querySelectorAll('[data-add]').forEach(x => x.onclick = () => { inp.value = Math.min(s.total, (parseInt(inp.value, 10) || 0) + Number(x.dataset.add)); });
+      document.getElementById('bk-log').onclick = () => { readView = Object.assign({}, readView, { log: true }); renderReading(); };
+      const ed = document.getElementById('bk-edit'); if (ed) ed.onclick = () => { readView = { form: b.id }; renderReading(); };
+      const oq = document.getElementById('bk-open-q'); if (oq) oq.onclick = () => { readingModal.classList.add('hidden'); openQuranKhatma(); };
+      const upd = document.getElementById('bk-upd'); if (upd) upd.onclick = () => {
+        const np = parseInt(inp.value, 10);
+        if (!(np >= 0) || np > s.total) { showWarningToast('الصفحة لازم تكون من 0 لـ ' + s.total); return; }
+        const delta = np - s.cur; if (delta === 0) { showInfoToast('نفس الصفحة'); return; }
+        let msg = delta > 0 ? 'قريت ' + delta + ' صفحة 👏' : 'اتعدّلت الصفحة';
+        if (isQ) {
+          const was = QURAN.page; qrLog(was, np + 1);
+          if (np >= QURAN_PAGES) { QURAN.khatmat = (QURAN.khatmat || 0) + 1; qrFinishKhatma(); QURAN.page = 1; msg = 'ما شاء الله، ختمة مباركة 🎉 — المكان رجع لأول المصحف'; }
+          else QURAN.page = np + 1;
+        } else {
+          b.log = b.log || []; let e = b.log.find(x => x.d === bkToday()); if (!e) { e = { d: bkToday(), pages: 0, to: 0 }; b.log.push(e); }
+          e.pages = Math.max(0, e.pages + delta); e.to = np; b.page = np; if (!b.startDate) b.startDate = bkToday();
+          if (np >= s.total) { if (!b.endDate) b.endDate = bkToday(); msg = 'مبروك، خلصت «' + b.title + '» 🎉'; } else if (b.endDate) b.endDate = null;
+        }
+        saveState(); showInfoToast(msg); renderReading();
+      };
+    }
+    function openReading() { readView = null; renderReading(); readingModal.classList.remove('hidden'); }
+    document.getElementById('reading-back').addEventListener('click', () => { if (readView && readView.log) { const v = Object.assign({}, readView); delete v.log; readView = v; } else readView = (readView && readView.form && readView.form !== 'new') ? { book: readView.form } : null; renderReading(); });
+    document.getElementById('close-reading').addEventListener('click', () => readingModal.classList.add('hidden'));
+    readingModal.addEventListener('click', e => { if (e.target === readingModal) readingModal.classList.add('hidden'); });
+    function openQuranKhatma() {
       azkarView = 'quran-read'; QR_VIEW = Math.min(QURAN_PAGES, Math.max(1, QURAN.page));
       renderAzkar(); azkarModal.classList.remove('hidden');
-    });
+    }
+    document.getElementById('open-quran-btn').addEventListener('click', openReading);
     document.getElementById('open-azkar-btn').addEventListener('click', () => { azkarView = null; renderAzkar(); azkarModal.classList.remove('hidden'); });
     document.getElementById('close-azkar').addEventListener('click', () => { azkarModal.classList.add('hidden'); azSyncTimers(); const c = azkarModal.querySelector('.az-celebrate'); if (c) c.remove(); });
-    document.getElementById('azkar-back').addEventListener('click', () => { if (azkarView === 'quran') { azkarModal.classList.add('hidden'); azkarView = null; azSyncTimers(); return; } azkarView = azkarView === 'quran-read' ? 'quran' : (azkarView === 'jumua-kahf' || azkarView === 'jumua-salawat') ? 'jumua' : null; renderAzkar(); });
+    document.getElementById('azkar-back').addEventListener('click', () => { if (azkarView === 'quran') { azkarModal.classList.add('hidden'); azkarView = null; azSyncTimers(); readView = { quran: true }; renderReading(); readingModal.classList.remove('hidden'); return; } azkarView = azkarView === 'quran-read' ? 'quran' : (azkarView === 'jumua-kahf' || azkarView === 'jumua-salawat') ? 'jumua' : null; renderAzkar(); });
     azkarModal.addEventListener('click', e => { if (e.target === azkarModal) { azkarModal.classList.add('hidden'); azSyncTimers(); } });
 
     // Trackers Log & Export PDF Modal
