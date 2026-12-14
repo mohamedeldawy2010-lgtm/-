@@ -5410,6 +5410,14 @@
 
     // حفظ تلقائي لتعديل مهمة الإنبوكس (من غير ما نقفل اللوحة)
     let _inboxAutoT = null;
+    let _pendLight = {};
+    function applyPendLight(id) {
+      if (!(id in _pendLight)) return;
+      const want = _pendLight[id]; delete _pendLight[id];
+      const it = INBOX.find(x => x.id === id);
+      if (!it || !!it.light === want) return;
+      it.light = want; saveState();
+    }
     function inboxAutoSave(id) {
       const byId = x => document.getElementById(x);
       const item = INBOX.find(x => x.id === id); if (!item) return false;
@@ -5716,7 +5724,7 @@
                                 ${(!inboxSchedOk(item.sectionId) && !item.dueDate) ? '<span class="max-hint" style="flex:1 1 110px;">📌 الفولدر مش مثبّت — من غير يوم أو تكرار</span>' : `<input type="date" class="input-field" id="edit-inbox-date-${item.id}" value="${item.dueDate || ''}" title="اليوم (اختياري)" style="width:auto; flex:1 1 110px; min-width:0; max-width:100%; font-size:13px; padding:5px 7px;">${item.dueDate ? `<button type="button" class="icon-btn" data-edit-nodate="${item.id}" title="بدون تاريخ" style="padding:4px 8px; font-size:12px; color:var(--red);">🚫 بدون تاريخ</button>` : ''}`}
                                 <button type="button" class="keep-chip" data-move-sec="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">📂 نقل</button>
                                 ${(!inboxSchedOk(item.sectionId) && !item.repeat) ? '' : `<button type="button" class="keep-chip ${item.repeat ? 'is-active' : ''}" data-edit-rep="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">🔁 ${item.repeat ? 'متكررة' : 'تكرار'}</button>`}
-                                <button type="button" class="keep-chip ${item.light ? 'is-active' : ''}" data-toggle-light="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;" title="خفيفة — مش محسوبة في الحدود">🪶</button>
+                                <button type="button" class="keep-chip ${((item.id in _pendLight) ? _pendLight[item.id] : item.light) ? 'is-active' : ''}" data-pend-light="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;" title="خفيفة — مش محسوبة في الحدود (بتتطبّق لما تدوس تمام)">🪶</button>
                               </div>
                               <span class="max-hint" id="edit-auto-ind-${item.id}" style="align-self:center; font-weight:800;">✓ بيتحفظ تلقائي</span>
                               <button type="button" class="timer-btn" data-cancel-inbox-edit="1">تمام</button>
@@ -6002,6 +6010,7 @@
           }
           movingInboxId = null;
           promotingInboxId = null;
+          _pendLight = {};
           editingInboxId = (editingInboxId === id) ? null : id;
           renderInboxInsideModal();
         });
@@ -6037,6 +6046,17 @@
           }, item.dueDate, item.id);
         });
       });
+      inboxGroupsEl.querySelectorAll('[data-pend-light]').forEach(btn => btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const id = Number(btn.dataset.pendLight);
+        const it = INBOX.find(x => x.id === id); if (!it) return;
+        const cur = (id in _pendLight) ? _pendLight[id] : !!it.light;
+        const want = !cur;
+        if (want) { if (!it.light && lightFull()) { showWarningToast('وصلت للحد الأقصى لمهام الريشة (' + toAr(LIGHT_MAX) + ') — غيّره من ⚙ جوه تبويب 🪶'); return; } }
+        else if (it.light && it.dueDate && (dayCountFull(it.dueDate, it.id) || dayLoadMins(it.dueDate, it.id) + (Number(it.mins) || 0) > DAY_CAP_MINS)) { showWarningToast('مينفعش تشيل «خفيفة»: اليوم ده هيعدّي الحدود'); return; }
+        if (want === !!it.light) delete _pendLight[id]; else _pendLight[id] = want;
+        btn.classList.toggle('is-active', want);
+      }));
       inboxGroupsEl.querySelectorAll('[data-toggle-light]').forEach(btn => btn.addEventListener('click', e => {
         e.stopPropagation();
         const it = INBOX.find(x => x.id === Number(btn.dataset.toggleLight)); if (!it) return;
@@ -6108,7 +6128,8 @@
       inboxGroupsEl.querySelectorAll('[data-cancel-inbox-edit]').forEach(btn => {
         btn.addEventListener('click', () => {
           const eid = editingInboxId;
-          clearTimeout(_inboxAutoT); if (eid != null) inboxAutoSave(eid);
+          clearTimeout(_inboxAutoT); if (eid != null) { inboxAutoSave(eid); applyPendLight(eid); }
+          try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {}
           editingInboxId = null;
           renderInboxInsideModal(); try { render(); } catch (e) {}
         });
@@ -6120,7 +6141,7 @@
         const ind = () => document.getElementById('edit-auto-ind-' + mid);
         const fire = () => { const i = ind(); if (i) i.textContent = '… بيتحفظ'; clearTimeout(_inboxAutoT); _inboxAutoT = setTimeout(() => { if (editingInboxId === mid && inboxAutoSave(mid)) { const j = ind(); if (j) j.textContent = '✓ اتحفظ'; } }, 600); };
         ov.addEventListener('input', fire); ov.addEventListener('change', fire);
-        ov.addEventListener('click', e => { if (e.target === ov) { clearTimeout(_inboxAutoT); inboxAutoSave(mid); editingInboxId = null; renderInboxInsideModal(); try { render(); } catch (e2) {} } });
+        ov.addEventListener('click', e => { if (e.target === ov) { clearTimeout(_inboxAutoT); inboxAutoSave(mid); applyPendLight(mid); try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e3) {} editingInboxId = null; renderInboxInsideModal(); try { render(); } catch (e2) {} } });
       });
 
       inboxGroupsEl.querySelectorAll('[data-move-sec]').forEach(btn => {
