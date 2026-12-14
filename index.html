@@ -4509,6 +4509,8 @@
     function repTodayKey() { return toDateKey(logicalToday()); }
     function repSatStart(dn) { return dn - ((new Date(dn * 86400000).getUTCDay() + 1) % 7); }
     function repOccursOn(rule, key, anchor) {
+      if (rule.freq === 'dates') return (rule.dates || []).includes(key);
+      if (rule.until && key > rule.until) return false;
       const every = Math.max(1, Number(rule.every) || 1);
       const a = repParts(anchor), p = repParts(key);
       const diff = repDN(key) - repDN(anchor);
@@ -4522,6 +4524,11 @@
       if (rule.freq === 'month') {
         const md = (p.y - a.y) * 12 + (p.m - a.m);
         if (md < 0 || md % every) return false;
+        if (rule.mkind === 'last') return p.d === repDim(p.y, p.m);
+        if (rule.mkind === 'nth' && rule.nth) {
+          if (p.wd !== rule.nth.wd) return false;
+          return rule.nth.n >= 5 ? p.d + 7 > repDim(p.y, p.m) : Math.ceil(p.d / 7) === rule.nth.n;
+        }
         const days = (rule.mdays && rule.mdays.length) ? rule.mdays : [a.d];
         const dim = repDim(p.y, p.m);
         return days.some(x => Math.min(x, dim) === p.d);
@@ -4547,11 +4554,13 @@
     function repAfter(rule, fromKey, anchor) {
       if (rule.mode === 'completion') return repAddUnits(fromKey, rule);
       const base = repDN(fromKey);
+      if (rule.freq === 'dates') { const nx = (rule.dates || []).filter(k => k > fromKey).sort()[0]; return nx || null; }
       for (let i = 1; i <= 4000; i++) {
         const k = repKey(base + i);
+        if (rule.until && k > rule.until) return null;
         if (repOccursOn(rule, k, anchor || fromKey)) return k;
       }
-      return repKey(base + 1);
+      return rule.until ? null : repKey(base + 1);
     }
     // is a routine item due on this day?
     function repDueOn(item, key) {
@@ -4564,14 +4573,17 @@
       if (!rule) return 'بدون تكرار';
       const n = Math.max(1, Number(rule.every) || 1);
       let t = '';
+      if (rule.freq === 'dates') { const c = (rule.dates || []).length; return `تواريخ محددة (${toAr(c)})`; }
       if (rule.freq === 'day') t = n === 1 ? 'كل يوم' : `كل ${n} يوم`;
       else if (rule.freq === 'week') {
         const wds = (rule.wdays || []).slice().sort((a, b) => REP_WD_ORDER.indexOf(a) - REP_WD_ORDER.indexOf(b)).map(w => REP_WD_AR[w]);
         t = (n === 1 ? 'كل أسبوع' : `كل ${n} أسابيع`) + (wds.length ? ` (${wds.join('، ')})` : '');
       } else if (rule.freq === 'month') {
         const md = (rule.mdays || []).slice().sort((a, b) => a - b);
-        t = (n === 1 ? 'كل شهر' : `كل ${n} شهور`) + (md.length ? ` (يوم ${md.join('، ')})` : '');
+        const NTH = { 1: 'الأول', 2: 'التاني', 3: 'التالت', 4: 'الرابع', 5: 'الأخير' };
+        t = (n === 1 ? 'كل شهر' : `كل ${n} شهور`) + (rule.mkind === 'last' ? ' (آخر يوم)' : rule.mkind === 'nth' && rule.nth ? ` (${REP_WD_AR[rule.nth.wd]} ${NTH[rule.nth.n]})` : md.length ? ` (يوم ${md.join('، ')})` : '');
       } else t = n === 1 ? 'كل سنة' : `كل ${n} سنين`;
+      if (rule.until && rule.mode !== 'completion') t += rule.count ? ` · ${toAr(rule.count)} مرات` : ' · لحد ' + rule.until;
       return t + (rule.mode === 'completion' ? ' · بعد الإنجاز' : '');
     }
     function openRepeatPicker(current, onSave, anchorKey) {
@@ -4589,8 +4601,18 @@
         ['week', 'أسبوعيًا', { freq: 'week', every: 1, wdays: [ap.wd] }],
         ['month', 'شهريًا', { freq: 'month', every: 1, mdays: [ap.d] }],
         ['year', 'سنويًا', { freq: 'year', every: 1 }],
-        ['wk', 'أيام الأسبوع (الحد–الخميس)', { freq: 'week', every: 1, wdays: [0, 1, 2, 3, 4] }]
+        ['wk', 'أيام الأسبوع (الحد–الخميس)', { freq: 'week', every: 1, wdays: [0, 1, 2, 3, 4] }],
+        ['days', '📆 أيام معينة', { freq: 'week', every: 1, wdays: [] }],
+        ['dates', '🗓 تواريخ محددة', { freq: 'dates', dates: [] }]
       ];
+      const NTHN = [[1, 'الأول'], [2, 'التاني'], [3, 'التالت'], [4, 'الرابع'], [5, 'الأخير']];
+      const isoOf = k => k;
+      const presetOn = (id, pr) => {
+        if (id === 'dates') return !!(r && r.freq === 'dates');
+        if (id === 'days') return !!(r && r.freq === 'week' && !sameAs(presets[2][2]) && !sameAs(presets[5][2]));
+        if (id === 'month') return !!(r && r.freq === 'month' && !r.mkind && sameAs(pr));
+        return sameAs(pr);
+      };
       const sameAs = pr => { if (!pr && !r) return true; if (!pr || !r) return false; return JSON.stringify({ f: pr.freq, e: pr.every, w: pr.wdays || [], m: pr.mdays || [] }) === JSON.stringify({ f: r.freq, e: r.every, w: r.wdays || [], m: r.mdays || [] }); };
       function draw() {
         const due = !r || r.mode !== 'completion';
@@ -4599,9 +4621,17 @@
             <button type="button" class="icon-btn" id="rep-x">✕</button></div>
           <div style="display:flex; flex-direction:column; gap:12px; padding:4px 2px;">
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              ${presets.map(([id, name, pr]) => `<button type="button" class="keep-chip ${sameAs(pr) ? 'is-active' : ''}" data-rp="${id}">${name}</button>`).join('')}
+              ${presets.map(([id, name, pr]) => `<button type="button" class="keep-chip ${presetOn(id, pr) ? 'is-active' : ''}" data-rp="${id}">${name}</button>`).join('')}
             </div>
-            ${r ? `
+            ${r && r.freq === 'dates' ? `
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <span class="max-hint">ضيف تاريخ:</span>
+              <input type="date" class="input-field" id="rep-adddate" style="width:auto;">
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              ${(r.dates || []).slice().sort().map(k => `<button type="button" class="keep-chip is-active" data-rdel="${k}" dir="ltr">${fmtDateEn(parseDateKey(k))} ✕</button>`).join('') || '<span class="max-hint">لسه ما اخترتش تواريخ.</span>'}
+            </div>
+            <div class="max-hint" style="font-weight:800; color:var(--blue);">${repLabel(r)}</div>` : r ? `
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <span class="max-hint">النوع:</span>
               <button type="button" class="keep-chip ${due ? 'is-active' : ''}" data-rmode="due">حسب الموعد</button>
@@ -4616,11 +4646,35 @@
             </div>
             ${due && r.freq === 'week' ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
               ${REP_WD_ORDER.map(w => `<button type="button" class="keep-chip ${(r.wdays || []).includes(w) ? 'is-active' : ''}" data-rwd="${w}">${REP_WD_AR[w]}</button>`).join('')}
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="icon-btn" data-rwq="0,1,2,3,4" style="font-size:12px;">أيام العمل</button>
+              <button type="button" class="icon-btn" data-rwq="5,6" style="font-size:12px;">الجمعة والسبت</button>
+              <button type="button" class="icon-btn" data-rwq="1,3" style="font-size:12px;">الاثنين والأربع</button>
+              <button type="button" class="icon-btn" data-rwq="0,1,2,3,4,5,6" style="font-size:12px;">كل الأيام</button>
+            </div>
+            <span class="max-hint">دوس على الأيام اللي عايزها (تقدر تختار أكتر من يوم). «كل ٢ أسبوع» فوق معناها أسبوع آه وأسبوع لأ.</span>` : ''}
+            ${due && r.freq === 'month' ? `<div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="keep-chip ${!r.mkind ? 'is-active' : ''}" data-rmk="">بتواريخ</button>
+              <button type="button" class="keep-chip ${r.mkind === 'last' ? 'is-active' : ''}" data-rmk="last">آخر يوم في الشهر</button>
+              <button type="button" class="keep-chip ${r.mkind === 'nth' ? 'is-active' : ''}" data-rmk="nth">يوم معين (أول أحد…)</button>
+            </div>
+            ${r.mkind === 'nth' ? `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <select id="rep-nth-n" class="input-field" style="width:auto; padding:8px 10px; font-size:16px; font-weight:700;">${NTHN.map(([v, n]) => `<option value="${v}" ${(r.nth || {}).n === v ? 'selected' : ''}>${n}</option>`).join('')}</select>
+              <select id="rep-nth-wd" class="input-field" style="width:auto; padding:8px 10px; font-size:16px; font-weight:700;">${REP_WD_ORDER.map(w => `<option value="${w}" ${(r.nth || {}).wd === w ? 'selected' : ''}>${REP_WD_AR[w]}</option>`).join('')}</select>
             </div>` : ''}
-            ${due && r.freq === 'month' ? `<div style="display:grid; grid-template-columns:repeat(7,1fr); gap:5px;" dir="ltr">
+            ${!r.mkind ? `<div style="display:grid; grid-template-columns:repeat(7,1fr); gap:5px;" dir="ltr">
               ${Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<button type="button" class="keep-chip ${(r.mdays || []).includes(d) ? 'is-active' : ''}" data-rmd="${d}" style="justify-content:center; padding:7px 0;">${d}</button>`).join('')}
-            </div><span class="max-hint">لو اخترت يوم 31 وفي شهر مفيهوش، بيتنفذ آخر يوم في الشهر.</span>` : ''}
-            ${!due ? `<span class="max-hint">التكرار الجاي بيتحسب من يوم ما تخلّص المهمة فعلًا.</span>` : ''}
+            </div><span class="max-hint">لو اخترت يوم 31 وفي شهر مفيهوش، بيتنفذ آخر يوم في الشهر.</span>` : ''}` : ''}
+            ${!due ? `<span class="max-hint">التكرار الجاي بيتحسب من يوم ما تخلّص المهمة فعلًا.</span>` : `
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <span class="max-hint">ينتهي:</span>
+              <button type="button" class="keep-chip ${!r.until ? 'is-active' : ''}" data-rend="none">أبدًا</button>
+              <button type="button" class="keep-chip ${r.until && !r.count ? 'is-active' : ''}" data-rend="until">لحد تاريخ</button>
+              <button type="button" class="keep-chip ${r.count ? 'is-active' : ''}" data-rend="count">بعد عدد مرات</button>
+            </div>
+            ${r.until && !r.count ? `<input type="date" class="input-field" id="rep-until" value="${r.until}" style="width:auto;">` : ''}
+            ${r.count ? `<div style="display:flex; gap:8px; align-items:center;"><input type="text" inputmode="numeric" class="input-field input-mins" id="rep-count" value="${r.count}" style="width:70px; flex:none; text-align:center;"><span class="max-hint">مرة (بما فيها الأولى)</span></div>` : ''}`}
             <div class="max-hint" style="font-weight:800; color:var(--blue);">${repLabel(r)}</div>` : ''}
             <div style="display:flex; gap:8px;">
               <button type="button" class="timer-btn" id="rep-save">حفظ</button>
@@ -4631,9 +4685,33 @@
         ov.querySelector('#rep-cancel').onclick = close;
         ov.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => {
           const pr = presets.find(x => x[0] === b.dataset.rp)[2];
-          r = pr ? { ...JSON.parse(JSON.stringify(pr)), mode: (r && r.mode) || 'due' } : null; draw();
+          r = pr ? { ...JSON.parse(JSON.stringify(pr)), mode: (pr.freq === 'dates') ? 'due' : ((r && r.mode) || 'due') } : null;
+          if (r && r.freq === 'dates') r.dates = [];
+          draw();
         });
-        ov.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => { r.mode = b.dataset.rmode; draw(); });
+        ov.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => { r.mode = b.dataset.rmode; if (r.mode === 'completion') { delete r.until; delete r.count; } draw(); });
+        ov.querySelectorAll('[data-rwq]').forEach(b => b.onclick = () => { r.wdays = b.dataset.rwq.split(',').map(Number); draw(); });
+        ov.querySelectorAll('[data-rmk]').forEach(b => b.onclick = () => {
+          const k = b.dataset.rmk;
+          if (!k) { delete r.mkind; delete r.nth; if (!(r.mdays || []).length) r.mdays = [ap.d]; }
+          else { r.mkind = k; if (k === 'nth') r.nth = r.nth || { n: 1, wd: ap.wd }; else delete r.nth; }
+          draw();
+        });
+        const nn = ov.querySelector('#rep-nth-n'), nw = ov.querySelector('#rep-nth-wd');
+        if (nn) nn.addEventListener('change', () => { r.nth.n = Number(nn.value); });
+        if (nw) nw.addEventListener('change', () => { r.nth.wd = Number(nw.value); });
+        ov.querySelectorAll('[data-rend]').forEach(b => b.onclick = () => {
+          const k = b.dataset.rend;
+          delete r.until; delete r.count;
+          if (k === 'until') r.until = repKey(repDN(ak) + 30);
+          if (k === 'count') { r.count = 5; r.until = '9999-12-31'; }
+          draw();
+        });
+        const un = ov.querySelector('#rep-until');
+        if (un) un.addEventListener('change', () => { if (un.value) r.until = un.value; });
+        const ad = ov.querySelector('#rep-adddate');
+        if (ad) ad.addEventListener('change', () => { if (!ad.value) return; r.dates = (r.dates || []); if (!r.dates.includes(ad.value)) r.dates.push(ad.value); draw(); });
+        ov.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => { r.dates = (r.dates || []).filter(k => k !== b.dataset.rdel); draw(); });
         const ev = ov.querySelector('#rep-every');
         if (ev) ev.addEventListener('input', () => { r.every = Math.max(1, Math.min(999, parseInt(ev.value, 10) || 1)); });
         const fq = ov.querySelector('#rep-freq');
@@ -4657,7 +4735,16 @@
             if (r.freq === 'week' && !(r.wdays || []).length) r.wdays = [ap.wd];
             if (r.freq === 'month' && !(r.mdays || []).length) r.mdays = [ap.d];
             if (r.freq !== 'week') delete r.wdays;
-            if (r.freq !== 'month') delete r.mdays;
+            if (r.freq !== 'month') { delete r.mdays; delete r.mkind; delete r.nth; }
+            if (r.freq === 'dates') { if (!(r.dates || []).length) r = null; else { delete r.every; delete r.until; delete r.count; r.mode = 'due'; } }
+            else if (r.count) {
+              const c = Math.max(1, Math.min(999, parseInt((ov.querySelector('#rep-count') || {}).value, 10) || r.count));
+              r.count = c; delete r.until;
+              let seen = 0, last = null; const a0 = repDN(ak);
+              for (let i = 0; i < 20000 && seen < c; i++) { const k = repKey(a0 + i); if (repOccursOn(r, k, ak)) { seen++; last = k; } }
+              r.until = last;
+            }
+            if (r && r.mode === 'completion') { delete r.until; delete r.count; }
           }
           close(); onSave(r);
         };
@@ -4677,6 +4764,7 @@
       const base = (item.dueDate && item.dueDate > today) ? item.dueDate : today;
       const anchor = item.repAnchor || item.dueDate || today;
       const nd = repAfter(item.repeat, base, anchor);
+      if (!nd) return null;
       const c = JSON.parse(JSON.stringify(item));
       c.id = Date.now() + Math.floor(Math.random() * 1000);
       c.dueDate = nd; c.repAnchor = (item.repeat.mode === 'completion') ? nd : anchor;
@@ -5310,15 +5398,46 @@
       return `
         <div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0; flex-direction:column; align-items:stretch; gap:6px;">
           <span class="max-hint">اختار اليوم:</span>
-          <div style="display:flex; gap:5px; flex-wrap:wrap;">${chips}</div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">${item.dueDate ? `<button type="button" class="keep-chip" data-clear-day="${item.id}" style="line-height:1.35; padding:5px 9px; color:var(--red); border-color:var(--red);">🚫<br><span style="font-size:10.5px;">بدون تاريخ</span></button>` : ''}${chips}</div>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
             <span class="max-hint">أو تاريخ محدد:</span>
             <input type="date" class="input-field" data-day-input="${item.id}" value="${item.dueDate || ''}" style="width:auto;">
-            ${item.dueDate ? `<button type="button" class="icon-btn del" data-clear-day="${item.id}">إزالة اليوم</button>` : ''}
             <button type="button" class="icon-btn" data-close-day="1">إغلاق</button>
           </div>
         </div>
       `;
+    }
+
+    // حفظ تلقائي لتعديل مهمة الإنبوكس (من غير ما نقفل اللوحة)
+    let _inboxAutoT = null;
+    function inboxAutoSave(id) {
+      const byId = x => document.getElementById(x);
+      const item = INBOX.find(x => x.id === id); if (!item) return false;
+      const nameInp = byId(`edit-inbox-name-${id}`);
+      if (!nameInp) return false;
+      const minsInp = byId(`edit-inbox-mins-${id}`), noteInp = byId(`edit-inbox-note-${id}`);
+      const chkMins = parseMins(minsInp ? minsInp.value : '');
+      if (nameInp.value.trim()) item.label = nameInp.value.trim();
+      const dateInpE = byId(`edit-inbox-date-${id}`);
+      if (dateInpE && dateInpE.value !== (item.dueDate || '')) {
+        if (!dateInpE.value) delete item.dueDate;
+        else if (dayDiff(dateInpE.value) < 0) { showWarningToast('التاريخ ده فات — اختار النهارده أو يوم جاي'); }
+        else {
+          const mE = chkMins > 0 ? Math.min(60, chkMins) : (Number(item.mins) || 0);
+          if (mE > 0) tryAssignDay(item, dateInpE.value, mE); else if (item.light) item.dueDate = dateInpE.value;
+          else if (!(mE > 0)) item.dueDate = dateInpE.value;
+        }
+      }
+      const timeInp = byId(`edit-inbox-time-${id}`);
+      if (timeInp) { if (timeInp.value) item.dueTime = timeInp.value; else delete item.dueTime; }
+      if (noteInp) { const n = noteInp.value.trim(); if (n) item.note = n; else delete item.note; }
+      { const nr = byId(`edit-inbox-noterep-${id}`); if (nr) { if (nr.value === '0') item.noteRepeat = false; else delete item.noteRepeat; } }
+      if (chkMins > 0 && !(!item.light && item.dueDate && dayLoadMins(item.dueDate, item.id) + Math.min(60, chkMins) > DAY_CAP_MINS)) {
+        item.mins = Math.min(60, chkMins);
+        if (!item.running) item.remainingSec = item.mins * 60;
+      }
+      saveState();
+      return true;
     }
 
     // Shared renderer: draws Inbox partitions (all, or only `onlySecId`) into any container,
@@ -5594,13 +5713,13 @@
                               <div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap;"><span class="max-hint">قائمة:</span><button type="button" class="keep-chip" data-note-list="bul" style="font-size:12px; padding:4px 9px;">• نقط</button><button type="button" class="keep-chip" data-note-list="num" style="font-size:12px; padding:4px 9px;">1. ترقيم</button><button type="button" class="keep-chip" data-note-list="chk" style="font-size:12px; padding:4px 9px;">☐ مهام فرعية</button></div>
                               <div style="flex:0 0 100%; display:flex; gap:6px; align-items:center;"><input type="hidden" id="edit-inbox-noterep-${item.id}" value="${item.noteRepeat === false ? '0' : '1'}"><button type="button" class="keep-chip ${item.noteRepeat === false ? '' : 'is-active'}" data-note-rep="${item.id}" style="font-size:12px; padding:4px 9px;">${item.noteRepeat === false ? '🚫 النوت مش بتتكرر' : '🔁 النوت بتتكرر'}</button><span class="max-hint">بتفرق لو المهمة متكررة</span></div>
                               <div style="flex:0 0 100%; display:flex; gap:5px; align-items:center; flex-wrap:wrap; box-sizing:border-box; max-width:100%;">
-                                ${(!inboxSchedOk(item.sectionId) && !item.dueDate) ? '<span class="max-hint" style="flex:1 1 110px;">📌 الفولدر مش مثبّت — من غير يوم أو تكرار</span>' : `<input type="date" class="input-field" id="edit-inbox-date-${item.id}" value="${item.dueDate || ''}" title="اليوم (اختياري)" style="width:auto; flex:1 1 110px; min-width:0; max-width:100%; font-size:13px; padding:5px 7px;">`}
+                                ${(!inboxSchedOk(item.sectionId) && !item.dueDate) ? '<span class="max-hint" style="flex:1 1 110px;">📌 الفولدر مش مثبّت — من غير يوم أو تكرار</span>' : `<input type="date" class="input-field" id="edit-inbox-date-${item.id}" value="${item.dueDate || ''}" title="اليوم (اختياري)" style="width:auto; flex:1 1 110px; min-width:0; max-width:100%; font-size:13px; padding:5px 7px;">${item.dueDate ? `<button type="button" class="icon-btn" data-edit-nodate="${item.id}" title="بدون تاريخ" style="padding:4px 8px; font-size:12px; color:var(--red);">🚫 بدون تاريخ</button>` : ''}`}
                                 <button type="button" class="keep-chip" data-move-sec="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">📂 نقل</button>
                                 ${(!inboxSchedOk(item.sectionId) && !item.repeat) ? '' : `<button type="button" class="keep-chip ${item.repeat ? 'is-active' : ''}" data-edit-rep="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;">🔁 ${item.repeat ? 'متكررة' : 'تكرار'}</button>`}
                                 <button type="button" class="keep-chip ${item.light ? 'is-active' : ''}" data-toggle-light="${item.id}" style="font-size:12px; padding:5px 9px; flex-shrink:0;" title="خفيفة — مش محسوبة في الحدود">🪶</button>
                               </div>
-                              <button type="button" class="timer-btn" data-save-inbox="${item.id}">حفظ</button>
-                              <button type="button" class="icon-btn" data-cancel-inbox-edit="1">إلغاء</button>
+                              <span class="max-hint" id="edit-auto-ind-${item.id}" style="align-self:center; font-weight:800;">✓ بيتحفظ تلقائي</span>
+                              <button type="button" class="timer-btn" data-cancel-inbox-edit="1">تمام</button>
                             </div></div></div>
                           ` : ''}
                           ${movingInboxId === item.id ? `
@@ -5988,9 +6107,20 @@
 
       inboxGroupsEl.querySelectorAll('[data-cancel-inbox-edit]').forEach(btn => {
         btn.addEventListener('click', () => {
+          const eid = editingInboxId;
+          clearTimeout(_inboxAutoT); if (eid != null) inboxAutoSave(eid);
           editingInboxId = null;
-          renderInboxInsideModal();
+          renderInboxInsideModal(); try { render(); } catch (e) {}
         });
+      });
+      inboxGroupsEl.querySelectorAll('.edit-ov').forEach(ov => {
+        const box = ov.querySelector('[data-save-inbox]') ? null : ov.querySelector('[id^="edit-inbox-name-"]');
+        const mid = box ? Number(box.id.replace('edit-inbox-name-', '')) : null;
+        if (mid == null) return;
+        const ind = () => document.getElementById('edit-auto-ind-' + mid);
+        const fire = () => { const i = ind(); if (i) i.textContent = '… بيتحفظ'; clearTimeout(_inboxAutoT); _inboxAutoT = setTimeout(() => { if (editingInboxId === mid && inboxAutoSave(mid)) { const j = ind(); if (j) j.textContent = '✓ اتحفظ'; } }, 600); };
+        ov.addEventListener('input', fire); ov.addEventListener('change', fire);
+        ov.addEventListener('click', e => { if (e.target === ov) { clearTimeout(_inboxAutoT); inboxAutoSave(mid); editingInboxId = null; renderInboxInsideModal(); try { render(); } catch (e2) {} } });
       });
 
       inboxGroupsEl.querySelectorAll('[data-move-sec]').forEach(btn => {
@@ -6092,6 +6222,15 @@
         });
       });
 
+      inboxGroupsEl.querySelectorAll('[data-edit-nodate]').forEach(btn => {
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const inp = byId('edit-inbox-date-' + btn.dataset.editNodate);
+          if (!inp) return;
+          inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true }));
+          btn.remove();
+        });
+      });
       inboxGroupsEl.querySelectorAll('[data-clear-day]').forEach(btn => {
         btn.addEventListener('click', () => {
           const item = INBOX.find(x => x.id === Number(btn.dataset.clearDay));
@@ -6225,6 +6364,7 @@
             const base = (itr.dueDate && itr.dueDate > today) ? itr.dueDate : (itr.dueDate && itr.dueDate === today ? today : today);
             const anchor = itr.repAnchor || itr.dueDate || today;
             const nd = repAfter(itr.repeat, base, anchor);
+            if (!nd) { INBOX = INBOX.filter(x => x.id !== id); swipedInboxId = null; showInfoToast('دي كانت آخر مرة في التكرار — اتمسحت'); saveState(); render(); renderInboxInsideModal(); return; }
             itr.dueDate = nd; if (itr.repeat.mode === 'completion') itr.repAnchor = nd;
             delete itr.todayRank; delete itr.running; delete itr.endAt;
             noteForNext(itr);
@@ -7105,6 +7245,7 @@
     }
     // يحافظ على اللي اتكتب/اتغير في صندوق التعديل (ولسه متحفظش) لما حاجة فورية (خفيفة/تكرار) تعمل render
     function snapEdit(srcBtn, id) {
+      try { clearTimeout(_inboxAutoT); if (editingInboxId === id) inboxAutoSave(id); } catch (e) {}
       const box = srcBtn && srcBtn.closest('.promote-box');
       const vals = box ? [...box.querySelectorAll('input,select,textarea')].map(e => e.value) : null;
       const oldSnap = EDIT_SNAP.has('i' + id) ? EDIT_SNAP.get('i' + id).split('\u0001') : null;
