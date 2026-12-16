@@ -7797,7 +7797,7 @@
                       const durClass = item.running ? 'is-running' : (rSec === 0 ? 'is-finished' : '');
                       const notDue = !item.doneToday && !repDueOn(item, rtnTodayKey);
                       return `
-                        <div class="inbox-item-outer" ${notDue ? 'style="opacity:.5;"' : ''}>
+                        <div class="inbox-item-outer" ${(notDue && editingRoutineId !== item.id) ? 'style="opacity:.5;"' : ''}>
                           <div class="swipe-wrap ${(item.doneToday || rmirPending[item.id]) ? 'is-completing' : ''}" data-rtn-swipe-id="${item.id}">
                             <div class="swipe-actions">
                               <button type="button" class="timer-btn ${item.running ? 'is-stop' : ''}" data-rtn-timer="${item.id}" style="padding:6px 10px;">${item.running ? 'إيقاف' : 'بدء'}</button>
