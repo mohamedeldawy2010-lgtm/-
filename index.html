@@ -4521,6 +4521,7 @@
     function repOccursOn(rule, key, anchor) {
       if (rule.freq === 'dates') return (rule.dates || []).includes(key);
       if (rule.until && key > rule.until) return false;
+      if (rule.from && key < rule.from) return false;
       const every = Math.max(1, Number(rule.every) || 1);
       const a = repParts(anchor), p = repParts(key);
       const diff = repDN(key) - repDN(anchor);
@@ -4562,7 +4563,12 @@
     }
     // next date strictly after fromKey (completion mode: fromKey = completion date)
     function repAfter(rule, fromKey, anchor) {
-      if (rule.mode === 'completion') return repAddUnits(fromKey, rule);
+      if (rule.mode === 'completion') {
+        let nx = repAddUnits(fromKey, rule);
+        if (rule.from && nx < rule.from) nx = rule.from;
+        if (rule.until && nx > rule.until) return null;
+        return nx;
+      }
       const base = repDN(fromKey);
       if (rule.freq === 'dates') { const nx = (rule.dates || []).filter(k => k > fromKey).sort()[0]; return nx || null; }
       for (let i = 1; i <= 4000; i++) {
@@ -4593,8 +4599,17 @@
         const NTH = { 1: 'الأول', 2: 'التاني', 3: 'التالت', 4: 'الرابع', 5: 'الأخير' };
         t = (n === 1 ? 'كل شهر' : `كل ${n} شهور`) + (rule.mkind === 'last' ? ' (آخر يوم)' : rule.mkind === 'nth' && rule.nth ? ` (${REP_WD_AR[rule.nth.wd]} ${NTH[rule.nth.n]})` : md.length ? ` (يوم ${md.join('، ')})` : '');
       } else t = n === 1 ? 'كل سنة' : `كل ${n} سنين`;
-      if (rule.until && rule.mode !== 'completion') t += rule.count ? ` · ${toAr(rule.count)} مرات` : ' · لحد ' + rule.until;
+      if (rule.until) t += rule.count && rule.mode !== 'completion' ? ` · ${toAr(rule.count)} مرات` : ' · لحد ' + rule.until;
+      if (rule.from && rule.from > repTodayKey()) t += ' · ⏸ يبدأ ' + rule.from;
       return t + (rule.mode === 'completion' ? ' · بعد الإنجاز' : '');
+    }
+    // لو المهمة تاريخها قبل «يبدأ من» → اتنقل لأول مرة فعلية في التكرار بعده
+    function repShiftToFrom(item) {
+      const rule = item.repeat; if (!rule || !rule.from || !item.dueDate || item.dueDate >= rule.from) return false;
+      const anchor = item.repAnchor || item.dueDate;
+      const nd = rule.mode === 'completion' ? rule.from : (repOccursOn(rule, rule.from, anchor) ? rule.from : repAfter(rule, rule.from, anchor));
+      if (!nd) return false;
+      item.dueDate = nd; return true;
     }
     function openRepeatPicker(current, onSave, anchorKey) {
       const old = document.getElementById('rep-picker'); if (old) old.remove();
@@ -4676,15 +4691,24 @@
             ${!r.mkind ? `<div style="display:grid; grid-template-columns:repeat(7,1fr); gap:5px;" dir="ltr">
               ${Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<button type="button" class="keep-chip ${(r.mdays || []).includes(d) ? 'is-active' : ''}" data-rmd="${d}" style="justify-content:center; padding:7px 0;">${d}</button>`).join('')}
             </div><span class="max-hint">لو اخترت يوم 31 وفي شهر مفيهوش، بيتنفذ آخر يوم في الشهر.</span>` : ''}` : ''}
-            ${!due ? `<span class="max-hint">التكرار الجاي بيتحسب من يوم ما تخلّص المهمة فعلًا.</span>` : `
+            ${!due ? `<span class="max-hint">التكرار الجاي بيتحسب من يوم ما تخلّص المهمة فعلًا.</span>` : ''}
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <span class="max-hint">يبدأ من:</span>
+              <button type="button" class="keep-chip ${!r.from ? 'is-active' : ''}" data-rfrom="">دلوقتي</button>
+              <button type="button" class="keep-chip" data-rfrom="1">بكرة</button>
+              <button type="button" class="keep-chip" data-rfrom="3">بعد ٣ أيام</button>
+              <button type="button" class="keep-chip" data-rfrom="7">بعد أسبوع</button>
+              <button type="button" class="keep-chip ${r.from ? 'is-active' : ''}" data-rfrom="pick">📅 تاريخ</button>
+            </div>
+            ${r.from ? `<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><input type="date" class="input-field" id="rep-from" value="${r.from}" style="width:auto;"><span class="max-hint">⏸ موقوفة لحد التاريخ ده، وبترجع تشتغل من أول مرة فيه.</span></div>` : ''}
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <span class="max-hint">ينتهي:</span>
               <button type="button" class="keep-chip ${!r.until ? 'is-active' : ''}" data-rend="none">أبدًا</button>
               <button type="button" class="keep-chip ${r.until && !r.count ? 'is-active' : ''}" data-rend="until">لحد تاريخ</button>
-              <button type="button" class="keep-chip ${r.count ? 'is-active' : ''}" data-rend="count">بعد عدد مرات</button>
+              ${due ? `<button type="button" class="keep-chip ${r.count ? 'is-active' : ''}" data-rend="count">بعد عدد مرات</button>` : ''}
             </div>
             ${r.until && !r.count ? `<input type="date" class="input-field" id="rep-until" value="${r.until}" style="width:auto;">` : ''}
-            ${r.count ? `<div style="display:flex; gap:8px; align-items:center;"><input type="text" inputmode="numeric" class="input-field input-mins" id="rep-count" value="${r.count}" style="width:70px; flex:none; text-align:center;"><span class="max-hint">مرة (بما فيها الأولى)</span></div>` : ''}`}
+            ${r.count ? `<div style="display:flex; gap:8px; align-items:center;"><input type="text" inputmode="numeric" class="input-field input-mins" id="rep-count" value="${r.count}" style="width:70px; flex:none; text-align:center;"><span class="max-hint">مرة (بما فيها الأولى)</span></div>` : ''}
             <div class="max-hint" style="font-weight:800; color:var(--blue);">${repLabel(r)}</div>` : ''}
             <div style="display:flex; gap:8px;">
               <button type="button" class="timer-btn" id="rep-save">حفظ</button>
@@ -4699,7 +4723,14 @@
           if (r && r.freq === 'dates') r.dates = [];
           draw();
         });
-        ov.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => { r.mode = b.dataset.rmode; if (r.mode === 'completion') { delete r.until; delete r.count; } draw(); });
+        ov.querySelectorAll('[data-rmode]').forEach(b => b.onclick = () => { r.mode = b.dataset.rmode; if (r.mode === 'completion') { delete r.count; if (r.until === '9999-12-31') delete r.until; } draw(); });
+        ov.querySelectorAll('[data-rfrom]').forEach(b => b.onclick = () => {
+          const v = b.dataset.rfrom, t0 = repDN(repTodayKey());
+          if (v === '') delete r.from; else if (v === 'pick') r.from = r.from || repKey(t0 + 1); else r.from = repKey(t0 + Number(v));
+          draw();
+        });
+        const fr = ov.querySelector('#rep-from');
+        if (fr) fr.addEventListener('change', () => { if (fr.value) r.from = fr.value; });
         ov.querySelectorAll('[data-rwq]').forEach(b => b.onclick = () => { r.wdays = b.dataset.rwq.split(',').map(Number); draw(); });
         ov.querySelectorAll('[data-rmk]').forEach(b => b.onclick = () => {
           const k = b.dataset.rmk;
@@ -4754,7 +4785,8 @@
               for (let i = 0; i < 20000 && seen < c; i++) { const k = repKey(a0 + i); if (repOccursOn(r, k, ak)) { seen++; last = k; } }
               r.until = last;
             }
-            if (r && r.mode === 'completion') { delete r.until; delete r.count; }
+            if (r && r.mode === 'completion') { delete r.count; if (r.until === '9999-12-31') delete r.until; }
+            if (r && r.from && r.from <= repTodayKey()) delete r.from;
           }
           close(); onSave(r);
         };
@@ -6096,7 +6128,7 @@
           if (!item) return;
           const restoreEdit = snapEdit(btn, id);
           openRepeatPicker(item.repeat, rule => {
-            if (rule) { item.repeat = rule; item.repAnchor = item.dueDate || repTodayKey(); if (!item.dueDate && autoDateForRepeat(item)) showInfoToast('🔁 التكرار بيبدأ: ' + dueLabel(item.dueDate).text); }
+            if (rule) { item.repeat = rule; item.repAnchor = item.dueDate || repTodayKey(); if (!item.dueDate && autoDateForRepeat(item)) showInfoToast('🔁 التكرار بيبدأ: ' + dueLabel(item.dueDate).text); else if (repShiftToFrom(item)) showInfoToast('⏸ المهمة اتأجلت لأول مرة في التكرار: ' + dueLabel(item.dueDate).text); }
             else { delete item.repeat; delete item.repAnchor; }
             saveState(); render(); renderInboxInsideModal(); restoreEdit();
             if (item.dueDate) document.querySelectorAll('#edit-inbox-date-' + id).forEach(inp => { if (!inp.value) { inp.value = item.dueDate; const bx = inp.closest('.promote-box'); if (bx) EDIT_SNAP.set('i' + id, [...bx.querySelectorAll('input,select,textarea')].map(e => e.value).join('\u0001')); inp.dispatchEvent(new Event('input', { bubbles: true })); } });
@@ -6523,7 +6555,7 @@
       const item = ROUTINE.find(x => x.id === id);
       if (!item) return;
       item.doneToday = !item.doneToday;
-      if (item.doneToday && item.repeat && item.repeat.mode === 'completion') item.nextDue = repAfter(item.repeat, repTodayKey());
+      if (item.doneToday && item.repeat && item.repeat.mode === 'completion') item.nextDue = repAfter(item.repeat, repTodayKey()) || '9999-12-31';
       if (!item.doneToday) delete item.nextDue;
       if (item.doneToday) {
         const logId = Date.now() + Math.floor(Math.random() * 1000);
@@ -8558,7 +8590,7 @@
           const item = ROUTINE.find(x => x.id === id);
           if (!item) return;
           openRepeatPicker(item.repeat, rule => {
-            if (rule) { item.repeat = rule; item.repAnchor = repTodayKey(); delete item.nextDue; }
+            if (rule) { item.repeat = rule; item.repAnchor = repTodayKey(); delete item.nextDue; if (rule.mode === 'completion' && rule.from) item.nextDue = rule.from; }
             else { delete item.repeat; delete item.repAnchor; delete item.nextDue; }
             render();
           });
@@ -8735,7 +8767,7 @@
           if (!tryAssignDay(newItem, liveDay, mins)) return;
         }
         if (liveTime) newItem.dueTime = liveTime;
-        if (liveRep) { newItem.repeat = liveRep; newItem.repAnchor = liveDay || repTodayKey(); if (!liveDay) autoDateForRepeat(newItem); }
+        if (liveRep) { newItem.repeat = liveRep; newItem.repAnchor = liveDay || repTodayKey(); if (!liveDay) autoDateForRepeat(newItem); else repShiftToFrom(newItem); }
         INBOX.unshift(newItem);
         openSections[liveSec] = true;
         const secName = (INBOX_SECTIONS.find(x => x.id === liveSec) || {}).name || '';
