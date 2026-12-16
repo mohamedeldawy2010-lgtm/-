@@ -1435,6 +1435,10 @@
             <button type="button" class="keep-chip" data-qm="30">٣٠ د</button>
             <input type="text" inputmode="numeric" class="input-field input-mins" id="live-mins-input" value="" placeholder="الدقائق" required>
           </div>
+          <div style="flex:0 0 100%; display:flex; flex-direction:column; gap:6px;">
+            <button type="button" class="keep-chip" id="live-note-toggle" style="align-self:flex-start; font-size:13px; padding:6px 12px;">📝 إضافة ملاحظات</button>
+            <div id="live-note-box" class="hidden" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
           <div id="live-dest-box" style="flex:0 0 100%; display:flex; flex-direction:column; gap:6px;"></div>
           <div style="flex:0 0 100%; display:flex; gap:8px; align-items:center;">
             <button type="submit" class="timer-btn" style="background:var(--green); color:#fff;">✓ تأكيد</button>
@@ -8619,6 +8623,20 @@
     document.querySelectorAll('#live-mins-row [data-qm]').forEach(b => b.addEventListener('click', () => { liveMinsInputEl.value = b.dataset.qm; liveQmSync(); }));
     liveMinsInputEl.addEventListener('input', liveQmSync);
 
+    // ملاحظات المهمة الجديدة (اختيارية) — نفس نظام نوت الإنبوكس: نقط / ترقيم / مهام فرعية
+    const liveNoteBoxEl = document.getElementById('live-note-box'), liveNoteToggleEl = document.getElementById('live-note-toggle');
+    liveNoteBoxEl.innerHTML = `<textarea class="input-field" id="edit-live-note-new" rows="3" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; box-sizing:border-box; font-weight:400; font-size:16px; padding:8px 10px; resize:vertical; line-height:1.6;"></textarea>${noteChipsHtml()}`;
+    bindNoteLists(livePromptEl);
+    const liveNoteEl = document.getElementById('edit-live-note-new');
+    function liveNoteReset() { liveNoteEl.value = ''; liveNoteBoxEl.classList.add('hidden'); liveNoteToggleEl.classList.remove('is-active'); liveNoteToggleEl.textContent = '📝 إضافة ملاحظات'; }
+    liveNoteToggleEl.addEventListener('click', () => {
+      const open = liveNoteBoxEl.classList.contains('hidden');
+      liveNoteBoxEl.classList.toggle('hidden', !open);
+      liveNoteToggleEl.classList.toggle('is-active', open);
+      liveNoteToggleEl.textContent = open ? '📝 إخفاء الملاحظات' : (liveNoteEl.value.trim() ? '📝 ملاحظات (' + toAr(liveNoteEl.value.trim().split('\n').length) + ' سطر)' : '📝 إضافة ملاحظات');
+      if (open) { noteGrow(liveNoteEl); liveNoteEl.focus(); }
+    });
+
     // Destination of the new task: hour (default) or inbox (folder required, day optional)
     let liveDest = 'hour', liveSec = null, liveDay = '', liveTime = '', liveRep = null, liveLight = false;
     const liveDestBoxEl = document.getElementById('live-dest-box');
@@ -8687,6 +8705,7 @@
       pendingLiveLabel = label;
       liveDest = hourFreeMins() > 0 ? 'hour' : 'inbox';
       liveSec = null; liveDay = ''; liveTime = ''; liveRep = null; liveLight = false;
+      liveNoteReset();
       if (liveDest === 'inbox') showInfoToast('الساعة مليانة — اختار فولدر في الإنبوكس');
       renderLiveDest();
       updateLiveMinsLabel();
@@ -8708,6 +8727,7 @@
       if (liveDest === 'inbox') {
         if (!liveSec) { showWarningToast('اختار الفولدر اللي هتتضاف فيه في الإنبوكس'); return; }
         const newItem = { id: Date.now(), label: pendingLiveLabel, sectionId: liveSec, mins, remainingSec: mins * 60 };
+        { const nt = liveNoteEl.value.trim(); if (nt) newItem.note = nt; }
         if (!inboxSchedOk(liveSec)) { liveDay = ''; liveTime = ''; liveRep = null; liveLight = false; }
         if (liveLight) { if (lightFull()) { showWarningToast('وصلت للحد الأقصى لمهام الريشة (' + toAr(LIGHT_MAX) + ')'); return; } newItem.light = true; }
         if (liveDay) {
@@ -8734,9 +8754,11 @@
           remainingSec: mins * 60,
           running: false,
           endAt: null,
-          completing: false
+          completing: false,
+          ...(liveNoteEl.value.trim() ? { note: liveNoteEl.value.trim() } : {})
         });
       }
+      liveNoteReset();
       pendingLiveLabel = '';
       liveSec = null; liveDay = ''; liveTime = ''; liveRep = null; liveLight = false;
       document.getElementById('new-title').value = '';
@@ -8747,6 +8769,7 @@
     });
 
     document.getElementById('live-mins-cancel').addEventListener('click', () => {
+      liveNoteReset();
       pendingLiveLabel = '';
       liveMinsInputEl.value = '';
       livePromptEl.classList.add('hidden');
