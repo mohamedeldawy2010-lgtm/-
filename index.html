@@ -94,13 +94,14 @@
     }
     body {
       margin: 0;
-      padding: env(safe-area-inset-top, 16px) 16px calc(76px + env(safe-area-inset-bottom, 0px));
+      padding: calc(env(safe-area-inset-top, 16px) + 12px) 16px calc(76px + env(safe-area-inset-bottom, 0px));
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
       background: var(--bg);
       color: var(--text);
       -webkit-tap-highlight-color: transparent;
       letter-spacing: -0.01em;
     }
+    body::before { content:''; position:fixed; top:0; left:0; right:0; height:calc(env(safe-area-inset-top, 0px) + 10px); background:var(--bg); z-index:100; pointer-events:none; }
     .container {
       width: 100%;
       max-width: 660px;
@@ -5614,6 +5615,8 @@
       ta.dispatchEvent(new Event('input', { bubbles: true }));
       caretToView(ta);
     }
+    // 📌 أولوية اليوم: بتنفع لليوم اللي اتثبّتت فيه بس (لو التاريخ اتغيّر بتتشال لوحدها)
+    function dayPinned(it) { return it && it.dayPin && it.dayPin === it.dueDate ? 1 : 0; }
     function inboxTimeCtl(item) {
       const has = !!item.dueTime;
       if (!has && !inboxSchedOk(item.sectionId)) return '';
@@ -5637,7 +5640,7 @@
       inboxGroupsEl.innerHTML = secList.map((sec, secIdx) => {
         const isLV = isToday && todayView === 'light';
         const farItems = isLV ? lightFarItems().sort(inboxSortCmp) : [];
-        const items = isLV ? lightItems().sort(inboxSortCmp) : isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item) && !item.light)).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
+        const items = isLV ? lightItems().sort(inboxSortCmp) : isToday ? (todayView === 'overdue' ? overdueInboxItems() : INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item) && !item.light)).sort((a, b) => todayView === 'overdue' ? a.dueDate.localeCompare(b.dueDate) : (dayPinned(b) - dayPinned(a)) || ((a.dueTime && b.dueTime) ? a.dueTime.localeCompare(b.dueTime) : (a.dueTime ? -1 : b.dueTime ? 1 : (a.todayRank ?? 1e9) - (b.todayRank ?? 1e9)))) : INBOX.filter(item => item.sectionId === sec.id).sort(inboxSortCmp);
         const isOpen = Boolean(openMap[sec.id]);
         const ringItems = (isToday && todayView !== 'overdue' && !isLV) ? INBOX.filter(item => item.dueDate === todayKey && inboxPinned(item)) : items;
         const todayMins = isToday ? ringItems.filter(x => !x.light).reduce((sum, x) => sum + (Number(x.mins) || 0), 0) : 0;
@@ -5702,7 +5705,7 @@
                                 </div>
                                 <div class="row-meta">
                                   ${item.mins > 0 ? `<span class="task-dur" dir="ltr">${item.mins} min</span>` : ''}
-                                  ${inboxTimeCtl(item)}${item.light ? '<span title="خفيفة — مش محسوبة في الحدود" style="font-size:13px;">🪶</span>' : ''}${item.repeat ? `<span title="${repLabel(item.repeat)}" style="font-size:13px;">🔁</span>` : ''}
+                                  ${(isToday && !isLV && todayView !== 'overdue' && item.dueDate) ? `<button type="button" data-day-pin="${item.id}" title="${dayPinned(item) ? 'شيل التثبيت' : 'ثبّت فوق (أولوية اليوم)'}" style="border:none; flex-shrink:0; margin:0; font-family:inherit; font-size:13px; line-height:1; padding:3px 6px; border-radius:9px; background:${dayPinned(item) ? 'var(--blue-soft)' : 'var(--item-hover)'}; ${dayPinned(item) ? '' : 'opacity:.5; filter:grayscale(1);'}">📌</button>` : ''}${inboxTimeCtl(item)}${item.light ? '<span title="خفيفة — مش محسوبة في الحدود" style="font-size:13px;">🪶</span>' : ''}${item.repeat ? `<span title="${repLabel(item.repeat)}" style="font-size:13px;">🔁</span>` : ''}
                                   ${isToday ? (isLV ? dueBadgeHtml(item) : todayView === 'overdue' ? inboxOverdueDateCtl(item) : '') : dueBadgeHtml(item)}
                                 </div>
                               </div>
@@ -6049,6 +6052,15 @@
             if (v) item.dueTime = v; else delete item.dueTime;
             saveState(); render(); renderInboxInsideModal();
           }, item.dueDate, item.id);
+        });
+      });
+      inboxGroupsEl.querySelectorAll('[data-day-pin]').forEach(btn => {
+        ['pointerdown', 'touchstart', 'mousedown'].forEach(ev => btn.addEventListener(ev, e => e.stopPropagation()));
+        btn.addEventListener('click', e => {
+          e.stopPropagation();
+          const it = INBOX.find(x => x.id === Number(btn.dataset.dayPin)); if (!it || !it.dueDate) return;
+          if (dayPinned(it)) delete it.dayPin; else it.dayPin = it.dueDate;
+          saveState(); renderInboxInsideModal(); try { render(); } catch (e2) {}
         });
       });
       inboxGroupsEl.querySelectorAll('[data-pend-light]').forEach(btn => btn.addEventListener('click', e => {
