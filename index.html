@@ -1457,6 +1457,8 @@
       </div>
       <!-- Principles: شفرة السلام والسكينة -->
       <div class="prio-group" id="principles-card" style="margin-bottom:0;"></div>
+      <!-- Attendance: متابعة حضور المدرسة -->
+      <div class="prio-group" id="attendance-card" style="margin-bottom:0;"></div>
       <!-- Diet: المعدة بيت الداء -->
       <div class="prio-group" id="diet-card" style="margin-bottom:0;"></div>
       <!-- Trackers Card inside Routine (Progress Rings + Next Up Controls) -->
@@ -2751,6 +2753,8 @@
       { id: 'pr8', icon: '🌊', title: 'سَكِينَةُ الْخَلْوَةِ', body: '🌿🚶🕌📿🌅 «راحة البال تُبنى في الخلوة، والمشي في المساحات المفتوحة، وعمارة القلب بالذكر.. وليست في ملاحقة دوشة الزائلين»' }
     ];
     let PRINCIPLES = Array.isArray(state.principles) ? state.principles : JSON.parse(JSON.stringify(DEFAULT_PRINCIPLES));
+    let ATT = (state.attendance && typeof state.attendance === 'object') ? state.attendance : {};
+    if (!ATT.days || typeof ATT.days !== 'object') ATT.days = {};
     const DIET_DEFAULT_LIMITS = { coffee: 5, carb: 4, bf: 4, late: 3, sport: 3 };
     let DIET = (state.diet && typeof state.diet === 'object') ? state.diet : {};
     if (!DIET.plan || typeof DIET.plan !== 'object') DIET.plan = {};
@@ -2853,6 +2857,7 @@
           jumua: JUMUA_STATE,
           diet: DIET,
           principles: PRINCIPLES,
+          attendance: ATT,
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
           lightMax: LIGHT_MAX,
           pinnedNote: PINNED_NOTE,
@@ -7051,6 +7056,174 @@
       });
     }
 
+    // ===== متابعة حضور المدرسة =====
+    const ATT_ST = {
+      off: { i: '🏖', n: 'إجازة', c: '#0284c7' },
+      holiday: { i: '🎌', n: 'إجازة رسمية', c: '#7c3aed' },
+      sick: { i: '🤒', n: 'تعبان', c: '#d97706' },
+      errand: { i: '🚗', n: 'مشاوير', c: '#0d9488' },
+      dad: { i: '👨‍👦', n: 'مشاوير بابا', c: '#0d9488' },
+      absent: { i: '❌', n: 'غياب', c: '#dc2626' }
+    };
+    const ATT_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    const ATT_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    let attOpen = false, attMonthOff = 0;
+    const attTodayKey = () => toDateKey(logicalToday());
+    const attMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+    const attT12 = t => { const [h, m] = t.split(':').map(Number); return clk12(new Date(2000, 0, 1, h, m)); };
+    const attDurM = rec => { if (!rec || !rec.in || !rec.out) return null; let d = attMin(rec.out) - attMin(rec.in); if (d < 0) d += 1440; return d; };
+    const attDur = m => (m >= 60 ? toAr(Math.floor(m / 60)) + ' س ' : '') + toAr(m % 60) + ' د';
+    const attNowT = () => { const n = new Date(); return pad2(n.getHours()) + ':' + pad2(n.getMinutes()); };
+    const attTs = (key, t) => { const d = parseDateKey(key), [h, m] = t.split(':').map(Number); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime(); };
+    function attLabel(key) { const d = parseDateKey(key); return ATT_DAYS[d.getDay()] + ' ' + toAr(d.getDate()) + ' ' + ATT_MONTHS[d.getMonth()]; }
+    function attClean(key) { const r0 = ATT.days[key]; if (r0 && !r0.in && !r0.out && !r0.st && !r0.note) delete ATT.days[key]; }
+    function attQuickHtml() {
+      const key = attTodayKey(), rec = ATT.days[key] || {};
+      const head = `<div style="font-size:13px; color:var(--text-soft); font-weight:700;">📅 تسجيل حضور اليوم — ${attLabel(key)}</div>`;
+      const noteB = `<button type="button" class="keep-chip" data-att-edit="${key}" style="padding:7px 10px; font-size:13px; white-space:nowrap;">${rec.st || rec.note ? '✏️ تعديل' : '📝 حالة اليوم'}</button>`;
+      const monthB = `<button type="button" class="keep-chip ${attOpen ? 'is-active' : ''}" data-att-month="1" style="padding:7px 10px; font-size:13px; white-space:nowrap;">📅 الشهر</button>`;
+      let mid = '', main = '';
+      if (rec.st) {
+        const st = ATT_ST[rec.st];
+        mid = `<div style="display:inline-flex; align-self:flex-start; align-items:center; gap:6px; padding:5px 12px; border-radius:999px; font-weight:800; font-size:14px; background:${st.c}22; color:${st.c};">${st.i} النهارده: ${st.n}</div>`;
+      } else if (!rec.in) {
+        main = `<button type="button" class="keep-chip" data-att-in="1" style="padding:8px 14px; font-size:14px; font-weight:800; background:var(--green); border-color:var(--green); color:#fff;">✅ حضور</button>`;
+      } else if (!rec.out) {
+        const since = attTs(key, rec.in);
+        mid = `<div style="font-size:14px; font-weight:800;">🏫 حضرت ${attT12(rec.in)}</div><div style="font-size:12px; color:var(--text-soft);">قضيت لحد دلوقتي: <span id="att-elapsed" data-since="${since}" dir="ltr" style="font-size:18px; font-weight:800; color:var(--blue);">${fastClock(Date.now() - since)}</span></div>`;
+        main = `<button type="button" class="keep-chip" data-att-out="1" style="padding:8px 14px; font-size:14px; font-weight:800; background:#ea580c; border-color:#ea580c; color:#fff;">🏠 انصراف</button>`;
+      } else {
+        mid = `<div style="font-size:14px; font-weight:800;">🏫 ${attT12(rec.in)} ← 🏠 ${attT12(rec.out)}</div><div style="font-size:13px; color:var(--green); font-weight:800;">✓ قضيت ${attDur(attDurM(rec))}</div>`;
+      }
+      const note = rec.note ? `<div style="font-size:12.5px; color:var(--text-soft); white-space:pre-wrap; line-height:1.7;">📝 ${prEsc(rec.note)}</div>` : '';
+      return `<div style="display:flex; flex-direction:column; gap:8px; padding:12px 14px; border-radius:14px; background:var(--item); border:1px solid var(--border);">
+        ${head}${mid}${note}
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">${main}${noteB}${monthB}</div></div>`;
+    }
+    function attMonthHtml() {
+      const now = logicalToday(), base = new Date(now.getFullYear(), now.getMonth() + attMonthOff, 1);
+      const y = base.getFullYear(), mo = base.getMonth(), dim = new Date(y, mo + 1, 0).getDate(), today = attTodayKey();
+      const cnt = { work: 0, absent: 0, off: 0, holiday: 0, sick: 0, errand: 0, dad: 0 }; let tot = 0, nd = 0;
+      const rows = [];
+      for (let d = 1; d <= dim; d++) {
+        const key = y + '-' + pad2(mo + 1) + '-' + pad2(d), rec = ATT.days[key] || {}, dow = new Date(y, mo, d).getDay();
+        const fut = key > today; let main = '—', dur = '';
+        if (rec.st) { const st = ATT_ST[rec.st]; cnt[rec.st]++; main = `<span style="display:inline-block; padding:2px 10px; border-radius:999px; font-weight:800; font-size:12.5px; background:${st.c}22; color:${st.c};">${st.i} ${st.n}</span>`; }
+        else if (rec.in) {
+          cnt.work++;
+          if (rec.out) { const m = attDurM(rec); tot += m; nd++; dur = attDur(m); main = `🏫 ${attT12(rec.in)} ← 🏠 ${attT12(rec.out)}`; }
+          else main = `🏫 ${attT12(rec.in)} ← ` + (key < today ? '<span style="color:#d97706;">نسيت الانصراف</span>' : '⏳');
+        } else if (rec.out) main = `← 🏠 ${attT12(rec.out)}`;
+        const note = rec.note ? `<div style="font-size:12px; color:var(--text-soft); white-space:pre-wrap; line-height:1.6; margin-top:2px;">📝 ${prEsc(rec.note)}</div>` : '';
+        rows.push(`<div data-att-edit="${key}" style="display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:12px; background:var(--item); border:1px solid ${key === today ? 'var(--blue)' : 'var(--border)'}; ${fut ? 'opacity:.5;' : ''} cursor:pointer;">
+          <div style="min-width:46px; text-align:center;"><div style="font-weight:800; font-size:16px;">${toAr(d)}</div><div style="font-size:11px; color:var(--muted);">${ATT_DAYS[dow]}</div></div>
+          <div style="flex:1; min-width:0; font-size:13.5px; font-weight:700;">${main}${note}</div>
+          <div style="font-size:12px; font-weight:800; color:var(--green); white-space:nowrap;">${dur}</div></div>`);
+      }
+      const sm = [];
+      if (cnt.work) sm.push(`✅ ${toAr(cnt.work)} حضور`);
+      Object.keys(ATT_ST).forEach(k => { if (cnt[k]) sm.push(`${ATT_ST[k].i} ${toAr(cnt[k])} ${ATT_ST[k].n}`); });
+      if (nd) sm.push(`⏱ متوسط ${attDur(Math.round(tot / nd))}`);
+      return `<div class="prio-group-body" style="display:flex; flex-direction:column; gap:6px; padding-top:10px;">
+        <div style="display:flex; align-items:center; justify-content:space-between;">
+          <button type="button" class="icon-btn" data-att-nav="-1" style="padding:6px 12px;">▶</button>
+          <div style="font-weight:800; font-size:16px;">${ATT_MONTHS[mo]} ${toAr(y)}</div>
+          <button type="button" class="icon-btn" data-att-nav="1" style="padding:6px 12px; ${attMonthOff >= 0 ? 'opacity:.35;' : ''}">◀</button>
+        </div>
+        <div style="font-size:12.5px; color:var(--text-soft); font-weight:700; line-height:1.8; text-align:center;">${sm.join(' · ') || 'لسه مفيش تسجيلات في الشهر ده'}</div>
+        ${rows.join('')}</div>`;
+    }
+    function renderAttendance() {
+      const box = document.getElementById('attendance-card'); if (!box) return;
+      const now = logicalToday(), base = new Date(now.getFullYear(), now.getMonth(), 1), pre = base.getFullYear() + '-' + pad2(base.getMonth() + 1) + '-';
+      const worked = Object.keys(ATT.days).filter(k => k.startsWith(pre) && ATT.days[k].in && !ATT.days[k].st).length;
+      box.innerHTML = `<div class="prio-group-header" id="att-toggle" style="cursor:pointer;">
+          <div class="prio-group-title"><span class="color-dot" style="background:#0284c7;"></span><span>🏫 متابعة حضور المدرسة</span></div>
+          <div class="prio-group-right"><span class="count-pill">${toAr(worked)}</span><span class="group-arrow">${attOpen ? '▼' : '◀'}</span></div>
+        </div><div class="prio-group-body" style="padding-top:6px;">${attQuickHtml()}</div>${attOpen ? attMonthHtml() : ''}`;
+      const q = (sel, fn) => box.querySelectorAll(sel).forEach(el => el.addEventListener('click', e => { e.stopPropagation(); fn(el); }));
+      box.querySelector('#att-toggle').addEventListener('click', () => { attOpen = !attOpen; if (attOpen) attMonthOff = 0; renderAttendance(); });
+      q('[data-att-month]', () => { attOpen = !attOpen; if (attOpen) attMonthOff = 0; renderAttendance(); });
+      q('[data-att-nav]', el => { const n = attMonthOff + Number(el.dataset.attNav); if (n > 0) return; attMonthOff = n; renderAttendance(); });
+      q('[data-att-in]', () => attTimeDialog('in'));
+      q('[data-att-out]', () => attTimeDialog('out'));
+      q('[data-att-edit]', el => attEditDialog(el.dataset.attEdit));
+    }
+    setInterval(() => { const el = document.getElementById('att-elapsed'); if (el && el.dataset.since) el.textContent = fastClock(Date.now() - Number(el.dataset.since)); }, 1000);
+    function attModal(title, icon, bodyFn) {
+      const old = document.getElementById('att-dialog'); if (old) old.remove();
+      const ov = document.createElement('div'); ov.className = 'modal-overlay'; ov.id = 'att-dialog'; ov.style.zIndex = '450';
+      const draw = () => {
+        ov.innerHTML = `<div class="modal-box" style="max-width:380px;"><div class="modal-head"><div style="display:flex; align-items:center; gap:8px;"><span>${icon}</span><h2>${title}</h2></div><button type="button" class="icon-btn" id="ad-x">✕</button></div>
+          <div style="display:flex; flex-direction:column; gap:12px; padding:14px 18px 20px; box-sizing:border-box;">${bodyFn(draw, ov)}</div></div>`;
+        ov.querySelector('#ad-x').onclick = () => ov.remove();
+        if (ov._bind) ov._bind(draw, ov);
+      };
+      ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+      document.body.appendChild(ov); return { ov, draw };
+    }
+    function attTimeDialog(kind) {
+      const key = attTodayKey(); let time = attNowT(), err = '';
+      const m = attModal(kind === 'in' ? 'تسجيل حضور' : 'تسجيل انصراف', kind === 'in' ? '🏫' : '🏠', () => `
+        <div class="max-hint">${attLabel(key)} — الوقت اللي اتحدد هو الوقت دلوقتي. لو ${kind === 'in' ? 'حضرت' : 'مشيت'} من شوية وفاتك تسجّل، عدّله.</div>
+        <button type="button" class="keep-chip" id="ad-time" dir="ltr" style="align-self:flex-start; padding:8px 16px; font-size:16px; font-weight:800;">⏰ ${fmt12(time)}</button>
+        ${err ? `<div style="background:var(--red-soft); color:var(--red); border-radius:10px; padding:9px 12px; font-size:13px; font-weight:700; line-height:1.7;">⚠️ ${err}</div>` : ''}
+        <div style="display:flex; gap:8px;"><button type="button" class="timer-btn" id="ad-ok" style="background:var(--green); color:#fff;">تم ✓</button><button type="button" class="icon-btn" id="ad-cancel">إلغاء</button></div>`);
+      m.ov._bind = (draw, ov) => {
+        ov.querySelector('#ad-cancel').onclick = () => ov.remove();
+        ov.querySelector('#ad-time').onclick = () => openTimePicker(time, v => { if (v) time = v; err = ''; draw(); });
+        ov.querySelector('#ad-ok').onclick = () => {
+          const rec = ATT.days[key] || (ATT.days[key] = {});
+          if (attTs(key, time) > Date.now() + 60000) { err = 'الوقت ده لسه ما جاش — اختار وقت قبل دلوقتي'; draw(); return; }
+          if (kind === 'out' && rec.in && attMin(time) <= attMin(rec.in)) { err = 'الانصراف لازم يكون بعد الحضور (' + attT12(rec.in) + ')'; draw(); return; }
+          if (kind === 'in') { rec.in = time; delete rec.st; } else rec.out = time;
+          saveState(); ov.remove(); renderAttendance();
+          showInfoToast(kind === 'in' ? '🏫 اتسجّل الحضور ' + attT12(time) : '🏠 اتسجّل الانصراف — قضيت ' + attDur(attDurM(rec)) + ' ✓');
+        };
+      };
+      m.draw();
+    }
+    function attEditDialog(key) {
+      const src = ATT.days[key] || {}; const d = { in: src.in || '', out: src.out || '', st: src.st || '', note: src.note || '' }; let err = '';
+      const m = attModal(attLabel(key), '🏫', () => `
+        <div class="max-hint">حالة اليوم</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button type="button" class="keep-chip ${!d.st ? 'is-active' : ''}" data-ad-st="" style="padding:7px 11px; font-size:13px;">🏫 دوام</button>
+          ${Object.keys(ATT_ST).map(k => `<button type="button" class="keep-chip ${d.st === k ? 'is-active' : ''}" data-ad-st="${k}" style="padding:7px 11px; font-size:13px;">${ATT_ST[k].i} ${ATT_ST[k].n}</button>`).join('')}
+        </div>
+        ${!d.st ? `<div class="max-hint">الحضور والانصراف</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="keep-chip" data-ad-t="in" dir="ltr" style="padding:8px 14px; font-weight:800;">🏫 ${d.in ? fmt12(d.in) : 'حضور —'}</button>
+          ${d.in ? '<button type="button" class="icon-btn" data-ad-clr="in" style="padding:4px 9px;">✕</button>' : ''}
+          <button type="button" class="keep-chip" data-ad-t="out" dir="ltr" style="padding:8px 14px; font-weight:800;">🏠 ${d.out ? fmt12(d.out) : 'انصراف —'}</button>
+          ${d.out ? '<button type="button" class="icon-btn" data-ad-clr="out" style="padding:4px 9px;">✕</button>' : ''}
+        </div>` : ''}
+        <div class="max-hint">ملاحظة (مثلًا ليه غبت)</div>
+        <textarea id="ad-note" class="input-field" rows="3" style="font-size:16px; resize:vertical;" placeholder="اكتب ملاحظة لليوم ده...">${prEsc(d.note)}</textarea>
+        ${err ? `<div style="background:var(--red-soft); color:var(--red); border-radius:10px; padding:9px 12px; font-size:13px; font-weight:700; line-height:1.7;">⚠️ ${err}</div>` : ''}
+        <div style="display:flex; gap:8px; flex-wrap:wrap;"><button type="button" class="timer-btn" id="ad-ok">حفظ</button><button type="button" class="icon-btn" id="ad-cancel">إلغاء</button>${src.in || src.out || src.st || src.note ? '<button type="button" class="icon-btn" id="ad-del" style="margin-inline-start:auto; color:var(--red);">🗑 مسح اليوم</button>' : ''}</div>`);
+      m.ov._bind = (draw, ov) => {
+        const keepNote = () => { const n = ov.querySelector('#ad-note'); if (n) d.note = n.value; };
+        ov.querySelector('#ad-cancel').onclick = () => ov.remove();
+        ov.querySelectorAll('[data-ad-st]').forEach(b => b.onclick = () => { keepNote(); d.st = b.dataset.adSt; err = ''; draw(); });
+        ov.querySelectorAll('[data-ad-t]').forEach(b => b.onclick = () => { keepNote(); const w = b.dataset.adT; openTimePicker(d[w] || (w === 'in' ? '08:00' : '15:00'), v => { if (v) d[w] = v; err = ''; draw(); }); });
+        ov.querySelectorAll('[data-ad-clr]').forEach(b => b.onclick = () => { keepNote(); d[b.dataset.adClr] = ''; draw(); });
+        const del = ov.querySelector('#ad-del'); if (del) del.onclick = () => { delete ATT.days[key]; saveState(); ov.remove(); renderAttendance(); };
+        ov.querySelector('#ad-ok').onclick = () => {
+          keepNote();
+          if (!d.st && d.in && d.out && attMin(d.out) <= attMin(d.in)) { err = 'الانصراف لازم يكون بعد الحضور'; draw(); return; }
+          if (!d.st && key === attTodayKey()) { const bad = ['in', 'out'].find(w => d[w] && attTs(key, d[w]) > Date.now() + 60000); if (bad) { err = 'الوقت ده لسه ما جاش'; draw(); return; } }
+          const rec = ATT.days[key] || (ATT.days[key] = {});
+          rec.st = d.st || undefined; if (!d.st) delete rec.st;
+          if (d.in) rec.in = d.in; else delete rec.in;
+          if (d.out) rec.out = d.out; else delete rec.out;
+          const n = d.note.trim(); if (n) rec.note = n; else delete rec.note;
+          attClean(key); saveState(); ov.remove(); renderAttendance();
+        };
+      };
+      m.draw();
+    }
+
     // ===== المعدة بيت الداء — خطة أسبوعية بحدود (targets) =====
     const DIET_DAYS = [ [6, 'السبت'], [0, 'الأحد'], [1, 'الاثنين'], [2, 'الثلاثاء'], [3, 'الأربعاء'], [4, 'الخميس'], [5, 'الجمعة'] ];
     const DIET_BF = { yes: '🍳 فطار', none: '🚫 مفيش فطار', late: '⏰ فطار متأخر (+12)' };
@@ -7465,6 +7638,7 @@
       updateHourClock();
       renderTrackersRoutineView();
       if (!editingPrinId) renderPrinciples();
+      renderAttendance();
       renderDiet();
 
       // Completed Log
