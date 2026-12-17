@@ -1425,6 +1425,16 @@
     #cal-dlg .edit-ov-box, #cal-set .edit-ov-box { display:flex; flex-direction:column; gap:10px; }
     #cal-dlg .row, #cal-set .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
     #cal-dlg .lbl, #cal-set .lbl { font-size:12px; font-weight:800; color:var(--text-soft); }
+    .tl-scroll { flex:1; overflow-y:auto; overscroll-behavior:contain; padding:0 10px 30px; }
+    .tl-h { font-size:11px; font-weight:800; color:var(--text-soft); padding:10px 4px 4px; display:flex; gap:6px; align-items:center; }
+    .tl-h span { background:var(--item); border-radius:999px; padding:0 7px; font-size:10px; }
+    .tl-row { display:flex; align-items:center; gap:8px; padding:5px 8px; margin-bottom:4px; background:var(--card); border:1px solid var(--border); border-radius:11px; }
+    .tl-main { flex:1; min-width:0; }
+    .tl-t { font-size:12.5px; font-weight:800; line-height:1.3; word-break:break-word; }
+    .tl-m { font-size:10px; font-weight:700; color:var(--text-soft); line-height:1.3; }
+    .tl-time { border:none; font-family:inherit; flex-shrink:0; min-width:62px; font-size:11px; font-weight:800; padding:5px 7px; border-radius:9px; background:var(--item-hover); color:var(--text-soft); }
+    .tl-time.has { background:var(--blue-soft); color:var(--blue); }
+    .tl-day { border:none; flex-shrink:0; font-size:14px; padding:5px 7px; border-radius:9px; background:var(--item-hover); }
 </style>
 </head>
 <body>
@@ -4639,6 +4649,7 @@
     // is a routine item due on this day?
     function repDueOn(item, key) {
       if (item.skipDay === key) return false;
+      if (item.extraDay === key) return true;
       if (!item.repeat) return true;
       if (item.repeat.mode === 'completion') return !item.nextDue || item.nextDue <= key;
       return repOccursOn(item.repeat, key, item.repAnchor || key);
@@ -10509,6 +10520,7 @@
     const calSecColor = it => ((INBOX_SECTIONS.find(s => s.id === it.sectionId) || INBOX_SECTIONS[0] || {}).color) || '#4f75ff';
     let calFirst = null, calP = null, calJust = 0, calNowT = null;
 
+    function calTimeOf(i) { return (i.dayTime && i.dayTime.k === i.dueDate) ? (i.dayTime.t || '') : (i.dueTime || ''); }
     function calEl() {
       let m = document.getElementById('modal-cal');
       if (m) return m;
@@ -10565,7 +10577,7 @@
       const fd = parseDateKey(keys[0]), ld = parseDateKey(keys[keys.length - 1]);
       const range = CAL.days === 1 ? `${DAY_NAMES_AR[fd.getDay()]} ${fd.getDate()} ${ATT_MONTHS[fd.getMonth()]}` : (fd.getMonth() === ld.getMonth() ? `${fd.getDate()} – ${ld.getDate()} ${ATT_MONTHS[ld.getMonth()]}` : `${fd.getDate()} ${ATT_MONTHS[fd.getMonth()]} – ${ld.getDate()} ${ATT_MONTHS[ld.getMonth()]}`);
       const items = INBOX.filter(i => i.dueDate && keys.includes(i.dueDate));
-      const inGrid = i => { if (!i.dueTime) return false; const s = calTm(i.dueTime); return s < E && s + calDur(i) > S; };
+      const inGrid = i => { if (!calTimeOf(i)) return false; const s = calTm(calTimeOf(i)); return s < E && s + calDur(i) > S; };
       const stripBy = {}; keys.forEach(k => { stripBy[k] = []; });
       let strips = 0;
       items.forEach(i => { if (!inGrid(i)) { stripBy[i.dueDate].push(i); strips++; } });
@@ -10573,7 +10585,7 @@
       keys.forEach(k => {
         const d = parseDateKey(k), isT = k === today, past = dayDiff(k) < 0;
         heads += `<div class="cal-hd ${isT ? 'is-today' : ''} ${past ? 'is-past' : ''}">${many ? CAL_SHORT[d.getDay()] : DAY_NAMES_AR[d.getDay()]}<b>${d.getDate()}</b></div>`;
-        const evs = items.filter(i => i.dueDate === k && inGrid(i)).map(i => { const s = calTm(i.dueTime); return { it: i, s, e: s + calDur(i) }; });
+        const evs = items.filter(i => i.dueDate === k && inGrid(i)).map(i => { const s = calTm(calTimeOf(i)); return { it: i, s, e: s + calDur(i) }; });
         calLayout(evs);
         let h = '';
         if (CAL.prayers) {
@@ -10595,7 +10607,7 @@
       for (let h = Math.ceil(S / 60); h * 60 <= E; h++) gl += `<div class="cal-gl" style="top:${(h * 60 - S) * px}px">${calHr(h)}</div>`;
       const past0 = dayDiff(keys[0]) <= 0 && keys[0] <= today;
       m.innerHTML = `
-        <div class="cal-top"><button type="button" class="icon-btn" id="cal-x" style="font-size:16px; padding:6px 12px;">✕</button><h2>📅 التقويم</h2><button type="button" class="icon-btn" id="cal-set-btn" style="font-size:15px; padding:6px 12px;">⚙️ إعدادات</button></div>
+        <div class="cal-top"><button type="button" class="icon-btn" id="cal-x" style="font-size:16px; padding:6px 12px;">✕</button><h2>📅 التقويم</h2><button type="button" class="icon-btn" id="cal-list-btn" style="font-size:14px; padding:6px 12px; font-weight:800;">📋 النهارده</button><button type="button" class="icon-btn" id="cal-set-btn" style="font-size:15px; padding:6px 12px;">⚙️</button></div>
         <div class="cal-nav"><button type="button" class="icon-btn" id="cal-prev">▶</button><div class="cal-range">${range}</div><button type="button" class="icon-btn" id="cal-today" ${keys[0] === today ? 'disabled style="opacity:.4;"' : ''}>النهارده</button><button type="button" class="icon-btn" id="cal-next">◀</button></div>
         <div class="cal-heads"><div class="cal-gut"></div>${heads}</div>
         ${CAL.strip && strips ? `<div class="cal-strip"><div class="cal-gut">بدون<br>ميعاد</div>${stripCells}</div>` : ''}
@@ -10609,6 +10621,7 @@
       calNowTick();
       m.querySelector('#cal-x').onclick = closeCalendar;
       m.querySelector('#cal-set-btn').onclick = calSettings;
+      m.querySelector('#cal-list-btn').onclick = tlRender;
       m.querySelector('#cal-prev').onclick = () => { const d = parseDateKey(calFirst); d.setDate(d.getDate() - CAL.days); calFirst = toDateKey(d); calRender(false); };
       m.querySelector('#cal-next').onclick = () => { const d = parseDateKey(calFirst); d.setDate(d.getDate() + CAL.days); calFirst = toDateKey(d); calRender(false); };
       m.querySelector('#cal-today').onclick = () => { calFirst = toDateKey(logicalToday()); calRender(true); };
@@ -10627,7 +10640,7 @@
     }
     function calStartDrag() {
       const m = calEl(), sc = m.querySelector('.cal-scroll'), it = INBOX.find(x => x.id === calP.id); if (!it) { calP = null; return; }
-      calP.mode = 'drag'; calP.sTop = sc.scrollTop; calP.origKey = it.dueDate; calP.origMin = calTm(it.dueTime); calP.newKey = it.dueDate; calP.newMin = calP.origMin;
+      calP.mode = 'drag'; calP.sTop = sc.scrollTop; calP.origKey = it.dueDate; calP.origMin = calTm(calTimeOf(it)); calP.newKey = it.dueDate; calP.newMin = calP.origMin;
       calP.el.classList.add('is-drag');
       try { calP.el.setPointerCapture(calP.pid); } catch (er) {}
       const tip = document.createElement('div'); tip.className = 'cal-tip'; tip.id = 'cal-tip'; document.body.appendChild(tip); calP.tip = tip;
@@ -10658,7 +10671,7 @@
     function calStartResize(e) {
       const it = INBOX.find(x => x.id === calP.id), el = calP.el;
       calP.sTop = 0; calP.origMins = calDur(it); calP.newMins = calP.origMins; calP.capHit = false;
-      calP.startMin = calTm(it.dueTime);
+      calP.startMin = calTm(calTimeOf(it));
       try { e.target.setPointerCapture(e.pointerId); } catch (er) {}
       const tip = document.createElement('div'); tip.className = 'cal-tip'; document.body.appendChild(tip); calP.tip = tip;
       calP.tip.textContent = calP.origMins + ' د'; calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, e.clientX - 90)) + 'px'; calP.tip.style.top = Math.max(60, e.clientY - 70) + 'px';
@@ -10707,7 +10720,7 @@
             if (dayDiff(p.newKey) < 0) { showWarningToast('اليوم ده فات'); ok = false; }
             else ok = tryAssignDay(it, p.newKey, Number(it.mins) || 0);
           }
-          if (ok) { it.dueTime = calHM(p.newMin); saveState(); showInfoToast(`اتنقلت: ${dueLabel(it.dueDate).text} · ${fmt12(it.dueTime)}`); }
+          if (ok) { it.dueTime = calHM(p.newMin); delete it.dayTime; saveState(); showInfoToast(`اتنقلت: ${dueLabel(it.dueDate).text} · ${fmt12(it.dueTime)}`); }
         }
       } else if (p.mode === 'resize') {
         if (p.newMins !== p.origMins) {
@@ -10731,7 +10744,7 @@
       const old = document.getElementById('cal-dlg'); if (old) old.remove();
       const isNew = !it;
       const secs = INBOX_SECTIONS.filter(s => s.inFilter !== false);
-      const st = { key: it ? it.dueDate : init.key, time: it ? (it.dueTime || '') : (init.time || ''), mins: it ? calDur(it) : CAL.defMins, sec: (secs[0] || INBOX_SECTIONS[0] || {}).id };
+      const st = { key: it ? it.dueDate : init.key, time: it ? calTimeOf(it) : (init.time || ''), mins: it ? calDur(it) : CAL.defMins, sec: (secs[0] || INBOX_SECTIONS[0] || {}).id };
       const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'cal-dlg';
       const MINS = [5, 10, 15, 20, 30, 45, 60];
       ov.innerHTML = `<div class="edit-ov-box">
@@ -10781,6 +10794,7 @@
           }
           if (nm) it.label = nm;
           if (st.time) it.dueTime = st.time; else delete it.dueTime;
+          delete it.dayTime;
           const nt = noteVal(); if (nt) it.note = nt; else delete it.note;
         }
         saveState(); return true;
@@ -10840,6 +10854,96 @@
       ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
       document.body.appendChild(ov); paint();
     }
+
+    // ===================== 📋 قائمة النهارده (كل حاجة ليا النهارده في مكان واحد) =====================
+    const TL_KIND = { task: '📌', late: '⏳', light: '🪶', rtn: '🔁' };
+    function tlTodayKey() { return toDateKey(logicalToday()); }
+    function tlTime(it) { const k = tlTodayKey(); if (it.dayTime && it.dayTime.k === k) return it.dayTime.t || ''; return it.dueTime || ''; }
+    function tlBuild() {
+      const k = tlTodayKey(); const rows = [];
+      INBOX.forEach(it => {
+        if (it.light) { if (it.dueDate === k || !it.dueDate) rows.push({ kind: 'light', it }); return; }
+        if (!inboxPinned(it)) return;
+        if (it.dueDate === k) rows.push({ kind: 'task', it });
+        else if (it.dueDate && it.dueDate < k) rows.push({ kind: 'late', it });
+      });
+      ROUTINE.forEach(it => { if (rtnShownToday(it, k)) rows.push({ kind: 'rtn', it }); });
+      rows.forEach(r => { r.t = tlTime(r.it); });
+      const ord = { task: 0, late: 1, light: 2, rtn: 3 };
+      const timed = rows.filter(r => r.t).sort((a, b) => a.t.localeCompare(b.t) || ord[a.kind] - ord[b.kind]);
+      const un = rows.filter(r => !r.t).sort((a, b) => ord[a.kind] - ord[b.kind] || (dayPinned(b.it) - dayPinned(a.it)) || ((a.it.todayRank ?? 1e9) - (b.it.todayRank ?? 1e9)));
+      return { timed, un };
+    }
+    function tlRowHtml(r) {
+      const it = r.it, rep = it.repeat ? ' · 🔁' : '';
+      const over = (it.dayTime && it.dayTime.k === tlTodayKey() && (it.repeat || r.kind === 'rtn')) ? ' · اليوم بس' : '';
+      const late = r.kind === 'late' ? ` · <span style="color:var(--red);">متأخر ${Math.abs(dayDiff(it.dueDate))} يوم</span>` : '';
+      const mins = Number(it.mins) > 0 ? ` · ${it.mins} د` : '';
+      return `<div class="tl-row" data-tl-kind="${r.kind}" data-tl-id="${it.id}">
+        <button type="button" class="tl-time ${r.t ? 'has' : ''}" data-tl-time="1" dir="ltr">${r.t ? fmt12(r.t) : '⏰'}</button>
+        <div class="tl-main"><div class="tl-t">${TL_KIND[r.kind]} ${escapeHtml(it.label || '')}</div><div class="tl-m">${mins.replace(/^ · /, '')}${rep}${over}${late}</div></div>
+        <button type="button" class="tl-day" data-tl-day="1" title="غيّر اليوم">📅</button></div>`;
+    }
+    function tlRender() {
+      let m = document.getElementById('tl-sheet');
+      if (!m) { m = document.createElement('div'); m.id = 'tl-sheet'; m.className = 'cal-ov'; m.style.zIndex = '200'; document.body.appendChild(m); }
+      const sc0 = m.querySelector('.tl-scroll'); const keep = sc0 ? sc0.scrollTop : 0;
+      const { timed, un } = tlBuild();
+      const total = timed.length + un.length;
+      const mins = [...timed, ...un].filter(r => r.kind !== 'light').reduce((s, r) => s + (Number(r.it.mins) || 0), 0);
+      const grp = (title, arr) => arr.length ? `<div class="tl-h">${title} <span>${arr.length}</span></div>${arr.map(tlRowHtml).join('')}` : '';
+      const by = k => un.filter(r => r.kind === k);
+      m.innerHTML = `<div class="cal-top"><button type="button" class="icon-btn" id="tl-x" style="font-size:16px; padding:6px 12px;">✕</button><h2>📋 النهارده <span style="font-size:12px; color:var(--text-soft); font-weight:700;">${total} حاجة${mins ? ' · ~' + fmtHM(mins) + ' ساعة' : ''}</span></h2></div>
+        <div class="tl-scroll">${total ? '' : '<div class="empty-msg" style="padding:24px;">مفيش حاجة النهارده ✓</div>'}
+        ${grp('⏰ بميعاد', timed)}${grp('📌 مهام من غير ميعاد', by('task'))}${grp('⏳ متأخرة', by('late'))}${grp('🪶 ريشة', by('light'))}${grp('🔁 روتين', by('rtn'))}</div>
+        <div class="cal-empty-hint">⏰ ضبط ساعة للنهارده بس (التكرار مش بيتأثر) · 📅 غيّر يوم المهمة</div>`;
+      m.querySelector('.tl-scroll').scrollTop = keep;
+      m.querySelector('#tl-x').onclick = () => { m.remove(); render(); };
+      const find = row => { const id = row.dataset.tlId; return row.dataset.tlKind === 'rtn' ? ROUTINE.find(x => String(x.id) === id) : INBOX.find(x => String(x.id) === id); };
+      m.querySelectorAll('.tl-row').forEach(row => {
+        const it = find(row), kind = row.dataset.tlKind; if (!it) return;
+        row.querySelector('[data-tl-time]').onclick = () => tlSetTime(it, kind);
+        row.querySelector('[data-tl-day]').onclick = () => tlDayMenu(it, kind);
+      });
+    }
+    function tlAfter() { saveState(); tlRender(); if (!calEl().classList.contains('hidden')) calRender(false); }
+    function tlSetTime(it, kind) {
+      const k = tlTodayKey();
+      try { document.activeElement && document.activeElement.blur(); } catch (e) {}
+      openTimePicker(tlTime(it), v => {
+        if (kind === 'rtn' || it.repeat) it.dayTime = { k, t: v || '' };
+        else { if (v) it.dueTime = v; else delete it.dueTime; delete it.dayTime; }
+        tlAfter();
+      }, k, it.id);
+    }
+    function tlDayMenu(it, kind) {
+      const old = document.getElementById('tl-dlg'); if (old) old.remove();
+      const k = tlTodayKey(), isR = kind === 'rtn';
+      const addD = n => { const d = parseDateKey(k); d.setDate(d.getDate() + n); return toDateKey(d); };
+      const opts = [[0, 'النهارده'], [1, 'بكرة'], [2, 'بعد بكرة'], [3, 'بعد ٣ أيام'], [7, 'بعد أسبوع']].filter(([n]) => !(n === 0 && (isR || it.dueDate === k)));
+      const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'tl-dlg';
+      ov.innerHTML = `<div class="edit-ov-box" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="font-size:14px; font-weight:800;">📅 ${isR ? 'اعمل «' : 'انقل «'}${escapeHtml(it.label || '')}» يوم تاني</div>
+        ${isR ? '<div class="max-hint" style="white-space:normal; max-width:none; line-height:1.6;">النهارده بس هتتخطى، وهتظهر في اليوم اللي تختاره مرة واحدة. التكرار نفسه مش بيتغير.</div>' : ''}
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">${opts.map(([n, l]) => `<button type="button" class="keep-chip" data-tl-d="${addD(n)}">${l}</button>`).join('')}</div>
+        <div style="display:flex; gap:6px; align-items:center;"><input type="date" class="input-field" id="tl-date" min="${k}" style="flex:1; font-size:16px;"><button type="button" class="timer-btn" id="tl-date-ok">تمام</button></div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">${(!isR && !it.light) ? '<button type="button" class="icon-btn" id="tl-nodate" style="color:var(--red);">🚫 بدون تاريخ</button>' : ''}<button type="button" class="icon-btn" id="tl-cancel">إلغاء</button></div></div>`;
+      document.body.appendChild(ov);
+      const close = () => { try { document.activeElement && document.activeElement.blur(); } catch (e) {} ov.remove(); };
+      const go = key => {
+        if (!key) return;
+        if (dayDiff(key) < 0) { showWarningToast('التاريخ ده فات'); return; }
+        if (isR) { if (key === k) { close(); return; } it.skipDay = k; it.extraDay = key; showInfoToast('اتأجلت لـ ' + dueLabel(key).text); }
+        else { if (!tryAssignDay(it, key, Number(it.mins) || 0)) return; delete it.dayTime; showInfoToast('اتنقلت لـ ' + dueLabel(key).text); }
+        close(); tlAfter();
+      };
+      ov.querySelectorAll('[data-tl-d]').forEach(b => { b.onclick = () => go(b.dataset.tlD); });
+      ov.querySelector('#tl-date-ok').onclick = () => go(ov.querySelector('#tl-date').value);
+      const nd = ov.querySelector('#tl-nodate'); if (nd) nd.onclick = () => { delete it.dueDate; delete it.dueTime; delete it.dayTime; close(); tlAfter(); showInfoToast('رجعت للإنبوكس من غير تاريخ'); };
+      ov.querySelector('#tl-cancel').onclick = close;
+      ov.addEventListener('click', e => { if (e.target === ov) close(); });
+    }
+
     document.getElementById('open-cal-btn').addEventListener('click', openCalendar);
     function calUpdateBtn() {
       const b = document.getElementById('open-cal-btn'); if (!b) return;
