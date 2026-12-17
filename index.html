@@ -12,6 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300..700&family=Amiri+Quran&display=swap">
   <title>مهام الساعة القادمة</title>
+  <meta name="claude:search" content="تطبيق عربي (من اليمين لليسار) لمتابعة المهام والروتين بالساعة: ساعة حالية بمهام قصيرة، إنبوكس بمواعيد وتكرار، ملاحظات، أذكار ومواقيت صلاة، ومتابعة حضور، وتقويم بأيام وساعات تقدر تسحب فيه المهام وتغير مدتها. شبيه بتطبيقات التقويم وقوائم المهام.">
   <style>
     :root {
       --bg: #f4f6fa;
@@ -1383,6 +1384,47 @@
     .live-head .hour-clock small { color:var(--muted); font-size:12px; font-weight:600; }
     .live-head [hidden] { display:none !important; }
   #toggle-completed.on{background:var(--green); color:#fff !important;}
+    /* ===== التقويم ===== */
+    .cal-ov { position:fixed; inset:0; z-index:150; background:var(--bg); display:flex; flex-direction:column; direction:rtl; padding-top:calc(env(safe-area-inset-top, 0px) + 6px); -webkit-user-select:none; user-select:none; }
+    .cal-ov.hidden { display:none !important; }
+    .cal-top { display:flex; align-items:center; gap:8px; padding:8px 12px 4px; flex-shrink:0; }
+    .cal-top h2 { margin:0; font-size:17px; font-weight:800; flex:1; }
+    .cal-nav { display:flex; align-items:center; gap:6px; padding:2px 12px 8px; flex-shrink:0; }
+    .cal-nav .cal-range { flex:1; text-align:center; font-size:14px; font-weight:800; }
+    .cal-nav .icon-btn { padding:6px 12px; }
+    .cal-heads { display:flex; flex-shrink:0; padding:0 8px 0 8px; border-bottom:1px solid var(--border); }
+    .cal-gut { width:38px; flex-shrink:0; position:relative; }
+    .cal-hd { flex:1; min-width:0; text-align:center; padding:4px 0 6px; font-size:11px; font-weight:700; color:var(--text-soft); line-height:1.25; }
+    .cal-hd b { display:block; font-size:16px; color:var(--text); font-weight:800; }
+    .cal-hd.is-today b { background:var(--blue); color:#fff; border-radius:999px; width:28px; height:28px; line-height:28px; margin:0 auto; font-size:14px; }
+    .cal-hd.is-past { opacity:.45; }
+    .cal-strip { display:flex; flex-shrink:0; padding:4px 8px; border-bottom:1px solid var(--border); max-height:96px; overflow-y:auto; background:var(--item); }
+    .cal-strip .cal-gut { font-size:9px; color:var(--text-soft); font-weight:700; text-align:center; line-height:1.2; padding-top:3px; }
+    .cal-sc { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; padding:0 1px; }
+    .cal-chip { border:none; font-family:inherit; text-align:right; font-size:10.5px; font-weight:700; line-height:1.25; padding:3px 5px; border-radius:7px; background:color-mix(in srgb, var(--c, var(--blue)) 18%, var(--card)); border-right:3px solid var(--c, var(--blue)); color:var(--text); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+    .cal-scroll { flex:1; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:0 8px; position:relative; }
+    .cal-grid { display:flex; padding:10px 0 80px; position:relative; }
+    .cal-gl { position:absolute; right:0; left:0; text-align:center; font-size:10px; font-weight:700; color:var(--text-soft); transform:translateY(-6px); pointer-events:none; }
+    .cal-col { flex:1; min-width:0; position:relative; border-right:1px solid var(--border); background-image:linear-gradient(to bottom, var(--border) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--border) 40%, transparent) 1px, transparent 1px); background-size:100% var(--ph), 100% calc(var(--ph) / 2); touch-action:pan-y; }
+    .cal-col:last-child { border-left:1px solid var(--border); }
+    .cal-col.is-today { background-color:color-mix(in srgb, var(--blue) 5%, transparent); }
+    .cal-col.is-past { background-color:color-mix(in srgb, var(--text-soft) 7%, transparent); }
+    .cal-ev { position:absolute; box-sizing:border-box; border-radius:9px; padding:3px 5px 14px; overflow:hidden; background:color-mix(in srgb, var(--c, var(--blue)) 20%, var(--card)); border-right:4px solid var(--c, var(--blue)); color:var(--text); font-size:11.5px; font-weight:800; line-height:1.25; touch-action:pan-y; z-index:3; box-shadow:0 1px 2px rgba(0,0,0,.08); }
+    .cal-ev.is-light { border-right-style:dashed; opacity:.85; }
+    .cal-ev .t { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
+    .cal-ev .tm { font-size:9.5px; font-weight:700; opacity:.7; direction:ltr; text-align:right; white-space:nowrap; }
+    .cal-ev.is-drag { z-index:20; box-shadow:0 10px 24px rgba(0,0,0,.35); transition:none; opacity:.95; outline:2px solid var(--blue); }
+    .cal-rs { position:absolute; left:0; right:0; bottom:0; height:18px; touch-action:none; cursor:ns-resize; display:flex; align-items:flex-end; justify-content:center; padding-bottom:3px; }
+    .cal-rs::after { content:''; width:22px; height:3px; border-radius:3px; background:var(--c, var(--blue)); opacity:.7; }
+    .cal-now { position:absolute; left:0; right:0; height:0; border-top:2px solid var(--red); z-index:6; pointer-events:none; }
+    .cal-now::before { content:''; position:absolute; right:-4px; top:-5px; width:8px; height:8px; border-radius:50%; background:var(--red); }
+    .cal-pr { position:absolute; left:0; right:0; height:0; border-top:1.5px dashed #10b981; z-index:1; pointer-events:none; opacity:.8; }
+    .cal-pr span { position:absolute; right:2px; top:1px; font-size:9px; font-weight:800; color:#10b981; background:var(--bg); padding:0 3px; border-radius:4px; white-space:nowrap; }
+    .cal-tip { position:fixed; z-index:600; background:var(--text); color:var(--bg); padding:5px 10px; border-radius:10px; font-size:12px; font-weight:800; pointer-events:none; white-space:nowrap; direction:rtl; box-shadow:0 6px 16px rgba(0,0,0,.3); }
+    .cal-empty-hint { text-align:center; font-size:11px; color:var(--text-soft); padding:6px 12px 2px; flex-shrink:0; }
+    #cal-dlg .edit-ov-box, #cal-set .edit-ov-box { display:flex; flex-direction:column; gap:10px; }
+    #cal-dlg .row, #cal-set .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    #cal-dlg .lbl, #cal-set .lbl { font-size:12px; font-weight:800; color:var(--text-soft); }
 </style>
 </head>
 <body>
@@ -1403,6 +1445,10 @@
           <button type="button" class="inbox-mini-btn" id="open-inbox-modal-btn" title="صندوق المهام (Inbox)">
             <span class="inbox-mini-circle">📥</span>
             <span class="inbox-mini-count" id="inbox-launcher-pill">0</span>
+          </button>
+          <button type="button" class="inbox-mini-btn is-empty" id="open-cal-btn" title="التقويم" style="min-width:44px; padding:0 8px;">
+            <span class="inbox-mini-circle">📅</span>
+            <span class="inbox-mini-count" id="cal-launcher-pill">0</span>
           </button>
           <div class="hour-clock" id="hour-clock-hint"></div>
           <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
@@ -2760,6 +2806,17 @@
     let PRINCIPLES = Array.isArray(state.principles) ? state.principles : JSON.parse(JSON.stringify(DEFAULT_PRINCIPLES));
     let ATT = (state.attendance && typeof state.attendance === 'object') ? state.attendance : {};
     if (!ATT.days || typeof ATT.days !== 'object') ATT.days = {};
+    const CAL_DEF = { days: 3, start: 7, end: 23, px: 64, snap: 15, defMins: 30, prayers: true, now: true, strip: true };
+    let CAL = Object.assign({}, CAL_DEF, (state.calSettings && typeof state.calSettings === 'object') ? state.calSettings : {});
+    function calNormalize() {
+      CAL.days = [1, 2, 3, 4, 5, 6, 7].includes(Number(CAL.days)) ? Number(CAL.days) : 3;
+      CAL.start = Math.max(0, Math.min(21, Math.round(Number(CAL.start)) || 0));
+      CAL.end = Math.max(CAL.start + 3, Math.min(24, Math.round(Number(CAL.end)) || 24));
+      CAL.px = [44, 64, 88, 116].includes(Number(CAL.px)) ? Number(CAL.px) : 64;
+      CAL.snap = [5, 10, 15, 30].includes(Number(CAL.snap)) ? Number(CAL.snap) : 15;
+      CAL.defMins = [10, 15, 20, 30, 45, 60].includes(Number(CAL.defMins)) ? Number(CAL.defMins) : 30;
+    }
+    calNormalize();
     const DIET_DEFAULT_LIMITS = { coffee: 5, carb: 4, bf: 4, late: 3, sport: 3 };
     let DIET = (state.diet && typeof state.diet === 'object') ? state.diet : {};
     if (!DIET.plan || typeof DIET.plan !== 'object') DIET.plan = {};
@@ -2863,6 +2920,7 @@
           diet: DIET,
           principles: PRINCIPLES,
           attendance: ATT,
+          calSettings: CAL,
           dayCaps: { mins: DAY_CAP_MINS, count: DAY_CAP_COUNT },
           lightMax: LIGHT_MAX,
           pinnedNote: PINNED_NOTE,
@@ -7534,6 +7592,7 @@
       if (inboxBtnEl) inboxBtnEl.classList.toggle('is-empty', INBOX.length === 0);
       const notesBtnEl = document.getElementById('open-notes-modal-btn');
       if (notesBtnEl) notesBtnEl.classList.toggle('is-empty', NOTES.length === 0);
+      try { calUpdateBtn(); } catch (e) {}
 
       const totalTasksMins = TASKS.reduce((s, t) => s + t.mins, 0);
       const freeMins = Math.max(0, hourCap() - totalTasksMins);
@@ -10438,6 +10497,357 @@
         try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) {}
       }, 350);
     });
+
+
+    // ===================== 📅 التقويم =====================
+    const CAL_SHORT = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+    const calTm = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+    const calHM = mm => pad2(Math.floor(mm / 60)) + ':' + pad2(mm % 60);
+    const calT = mm => { const h = Math.floor(mm / 60) % 24; return ((h % 12) || 12) + ':' + pad2(mm % 60); };
+    const calHr = h => { h = h % 24; return ((h % 12) || 12) + (h < 12 ? ' ص' : ' م'); };
+    const calDur = it => Number(it.mins) > 0 ? Number(it.mins) : 30;
+    const calSecColor = it => ((INBOX_SECTIONS.find(s => s.id === it.sectionId) || INBOX_SECTIONS[0] || {}).color) || '#4f75ff';
+    let calFirst = null, calP = null, calJust = 0, calNowT = null;
+
+    function calEl() {
+      let m = document.getElementById('modal-cal');
+      if (m) return m;
+      m = document.createElement('div'); m.id = 'modal-cal'; m.className = 'cal-ov hidden';
+      document.body.appendChild(m);
+      m.addEventListener('touchmove', e => { if (calP && (calP.mode === 'drag' || calP.mode === 'resize')) e.preventDefault(); }, { passive: false });
+      m.addEventListener('pointerdown', calPointerDown);
+      m.addEventListener('pointermove', calPointerMove);
+      m.addEventListener('pointerup', calPointerUp);
+      m.addEventListener('pointercancel', () => calEndP(false));
+      m.addEventListener('contextmenu', e => { if (e.target.closest('.cal-ev')) e.preventDefault(); });
+      m.addEventListener('click', calClick);
+      return m;
+    }
+    function openCalendar() {
+      calFirst = toDateKey(logicalToday());
+      calEl().classList.remove('hidden');
+      calRender(true);
+      if (calNowT) clearInterval(calNowT);
+      calNowT = setInterval(() => { if (!calP) calNowTick(); }, 60000);
+    }
+    function closeCalendar() {
+      calEndP(false);
+      const d = document.getElementById('cal-dlg'); if (d) d.remove();
+      const s = document.getElementById('cal-set'); if (s) s.remove();
+      calEl().classList.add('hidden');
+      if (calNowT) { clearInterval(calNowT); calNowT = null; }
+      render();
+    }
+    function calKeys() {
+      const out = [], d = parseDateKey(calFirst);
+      for (let i = 0; i < CAL.days; i++) { out.push(toDateKey(d)); d.setDate(d.getDate() + 1); }
+      return out;
+    }
+    function calLayout(evs) {
+      evs.sort((a, b) => a.s - b.s || b.e - a.e);
+      let cl = [], cEnd = -1;
+      const flush = () => { const lanes = []; cl.forEach(ev => { let l = lanes.findIndex(end => end <= ev.s); if (l < 0) { l = lanes.length; lanes.push(0); } lanes[l] = ev.e; ev.lane = l; }); cl.forEach(ev => { ev.lanes = lanes.length; }); };
+      evs.forEach(ev => { if (cl.length && ev.s >= cEnd) { flush(); cl = []; cEnd = -1; } cl.push(ev); cEnd = Math.max(cEnd, ev.e); });
+      if (cl.length) flush();
+    }
+    function calNowTick() {
+      const m = calEl(); const n = new Date(); const nk = toDateKey(n);
+      const S = CAL.start * 60, px = CAL.px / 60;
+      m.querySelectorAll('.cal-now').forEach(x => x.remove());
+      const col = m.querySelector('.cal-col[data-key="' + nk + '"]');
+      const mm = n.getHours() * 60 + n.getMinutes();
+      if (CAL.now && col && mm >= S && mm <= CAL.end * 60) { const d = document.createElement('div'); d.className = 'cal-now'; d.style.top = ((mm - S) * px) + 'px'; col.appendChild(d); }
+    }
+    function calRender(scrollNow) {
+      const m = calEl(); const keys = calKeys(); const today = toDateKey(logicalToday());
+      const sc0 = m.querySelector('.cal-scroll'); const keepTop = sc0 ? sc0.scrollTop : null;
+      const S = CAL.start * 60, E = CAL.end * 60, px = CAL.px / 60, H = (E - S) * px, many = CAL.days >= 5;
+      const fd = parseDateKey(keys[0]), ld = parseDateKey(keys[keys.length - 1]);
+      const range = CAL.days === 1 ? `${DAY_NAMES_AR[fd.getDay()]} ${fd.getDate()} ${ATT_MONTHS[fd.getMonth()]}` : (fd.getMonth() === ld.getMonth() ? `${fd.getDate()} – ${ld.getDate()} ${ATT_MONTHS[ld.getMonth()]}` : `${fd.getDate()} ${ATT_MONTHS[fd.getMonth()]} – ${ld.getDate()} ${ATT_MONTHS[ld.getMonth()]}`);
+      const items = INBOX.filter(i => i.dueDate && keys.includes(i.dueDate));
+      const inGrid = i => { if (!i.dueTime) return false; const s = calTm(i.dueTime); return s < E && s + calDur(i) > S; };
+      const stripBy = {}; keys.forEach(k => { stripBy[k] = []; });
+      let strips = 0;
+      items.forEach(i => { if (!inGrid(i)) { stripBy[i.dueDate].push(i); strips++; } });
+      let heads = '', cols = '', stripCells = '';
+      keys.forEach(k => {
+        const d = parseDateKey(k), isT = k === today, past = dayDiff(k) < 0;
+        heads += `<div class="cal-hd ${isT ? 'is-today' : ''} ${past ? 'is-past' : ''}">${many ? CAL_SHORT[d.getDay()] : DAY_NAMES_AR[d.getDay()]}<b>${d.getDate()}</b></div>`;
+        const evs = items.filter(i => i.dueDate === k && inGrid(i)).map(i => { const s = calTm(i.dueTime); return { it: i, s, e: s + calDur(i) }; });
+        calLayout(evs);
+        let h = '';
+        if (CAL.prayers) {
+          const pr = prCalc(d);
+          PR_ORDER.forEach(p => { const dt = pr[p]; const mm = dt.getHours() * 60 + dt.getMinutes(); if (mm >= S && mm <= E) h += `<div class="cal-pr" style="top:${(mm - S) * px}px"><span>${(!many || k === keys[0]) ? '🕌 ' + PR_NAMES[p] : ''}</span></div>`; });
+        }
+        evs.forEach(ev => {
+          const i = ev.it, top = (Math.max(ev.s, S) - S) * px, hh = Math.max(22, (Math.min(ev.e, E) - Math.max(ev.s, S)) * px - 1);
+          const w = 100 / ev.lanes, r = ev.lane * w;
+          const lines = Math.max(1, Math.floor((hh - 16) / 14));
+          h += `<div class="cal-ev ${i.light ? 'is-light' : ''}" data-id="${i.id}" style="top:${top}px; height:${hh}px; right:calc(${r}% + 1px); width:calc(${w}% - 2px); --c:${calSecColor(i)};">
+            <span class="t" style="-webkit-line-clamp:${lines};">${i.note ? '📝 ' : ''}${escapeHtml(i.label || '')}</span>${hh >= 40 ? `<div class="tm">${calT(ev.s)}–${calT(ev.e)}</div>` : ''}<span class="cal-rs" data-rs="1"></span></div>`;
+        });
+        cols += `<div class="cal-col ${isT ? 'is-today' : ''} ${past ? 'is-past' : ''}" data-key="${k}" style="height:${H}px; --ph:${CAL.px}px;">${h}</div>`;
+        const sl = stripBy[k];
+        stripCells += `<div class="cal-sc">${sl.map(i => `<button type="button" class="cal-chip" data-cal-chip="${i.id}" style="--c:${calSecColor(i)};">${i.dueTime ? '⏰ ' + calT(calTm(i.dueTime)) + ' ' : ''}${escapeHtml(i.label || '')}</button>`).join('')}</div>`;
+      });
+      let gl = '';
+      for (let h = Math.ceil(S / 60); h * 60 <= E; h++) gl += `<div class="cal-gl" style="top:${(h * 60 - S) * px}px">${calHr(h)}</div>`;
+      const past0 = dayDiff(keys[0]) <= 0 && keys[0] <= today;
+      m.innerHTML = `
+        <div class="cal-top"><button type="button" class="icon-btn" id="cal-x" style="font-size:16px; padding:6px 12px;">✕</button><h2>📅 التقويم</h2><button type="button" class="icon-btn" id="cal-set-btn" style="font-size:15px; padding:6px 12px;">⚙️ إعدادات</button></div>
+        <div class="cal-nav"><button type="button" class="icon-btn" id="cal-prev">▶</button><div class="cal-range">${range}</div><button type="button" class="icon-btn" id="cal-today" ${keys[0] === today ? 'disabled style="opacity:.4;"' : ''}>النهارده</button><button type="button" class="icon-btn" id="cal-next">◀</button></div>
+        <div class="cal-heads"><div class="cal-gut"></div>${heads}</div>
+        ${CAL.strip && strips ? `<div class="cal-strip"><div class="cal-gut">بدون<br>ميعاد</div>${stripCells}</div>` : ''}
+        <div class="cal-scroll"><div class="cal-grid"><div class="cal-gut" style="height:${H}px;">${gl}</div>${cols}</div></div>
+        <div class="cal-empty-hint">اضغط على مكان فاضي = مهمة جديدة · اضغط ضغطة طويلة على مهمة واسحبها للتحريك · امسك الخط اللي تحتها لتغيير المدة</div>`;
+      const sc = m.querySelector('.cal-scroll');
+      if (scrollNow || keepTop === null) {
+        const n = new Date(), nmm = n.getHours() * 60 + n.getMinutes();
+        sc.scrollTop = keys.includes(toDateKey(n)) ? Math.max(0, (nmm - S - 60) * px) : 0;
+      } else sc.scrollTop = keepTop;
+      calNowTick();
+      m.querySelector('#cal-x').onclick = closeCalendar;
+      m.querySelector('#cal-set-btn').onclick = calSettings;
+      m.querySelector('#cal-prev').onclick = () => { const d = parseDateKey(calFirst); d.setDate(d.getDate() - CAL.days); calFirst = toDateKey(d); calRender(false); };
+      m.querySelector('#cal-next').onclick = () => { const d = parseDateKey(calFirst); d.setDate(d.getDate() + CAL.days); calFirst = toDateKey(d); calRender(false); };
+      m.querySelector('#cal-today').onclick = () => { calFirst = toDateKey(logicalToday()); calRender(true); };
+      m.querySelectorAll('[data-cal-chip]').forEach(b => { b.onclick = () => { const it = INBOX.find(x => String(x.id) === b.dataset.calChip); if (it) calDialog(it); }; });
+    }
+
+    // ---- ضغط / سحب / تغيير المدة ----
+    function calSnap(v) { return Math.round(v / CAL.snap) * CAL.snap; }
+    function calPointerDown(e) {
+      const ev = e.target.closest('.cal-ev'); if (!ev || calP) return;
+      const it = INBOX.find(x => String(x.id) === ev.dataset.id); if (!it) return;
+      const rs = !!e.target.closest('.cal-rs');
+      calP = { id: it.id, el: ev, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, mode: rs ? 'resize' : 'wait', pid: e.pointerId, type: e.pointerType, t0: Date.now() };
+      if (rs) calStartResize(e);
+      else calP.timer = setTimeout(() => { if (calP && calP.mode === 'wait') calStartDrag(); }, e.pointerType === 'mouse' ? 150 : 330);
+    }
+    function calStartDrag() {
+      const m = calEl(), sc = m.querySelector('.cal-scroll'), it = INBOX.find(x => x.id === calP.id); if (!it) { calP = null; return; }
+      calP.mode = 'drag'; calP.sTop = sc.scrollTop; calP.origKey = it.dueDate; calP.origMin = calTm(it.dueTime); calP.newKey = it.dueDate; calP.newMin = calP.origMin;
+      calP.el.classList.add('is-drag');
+      try { calP.el.setPointerCapture(calP.pid); } catch (er) {}
+      const tip = document.createElement('div'); tip.className = 'cal-tip'; tip.id = 'cal-tip'; document.body.appendChild(tip); calP.tip = tip;
+      calP.iv = setInterval(() => {
+        if (!calP || calP.mode !== 'drag') return;
+        const r = sc.getBoundingClientRect();
+        if (calP.y < r.top + 70) sc.scrollTop -= 9; else if (calP.y > r.bottom - 70) sc.scrollTop += 9; else return;
+        calUpdateDrag();
+      }, 30);
+      calUpdateDrag();
+    }
+    function calUpdateDrag() {
+      const m = calEl(), sc = m.querySelector('.cal-scroll'), it = INBOX.find(x => x.id === calP.id); if (!it) return;
+      const keys = calKeys(), cols = [...m.querySelectorAll('.cal-col')], rects = cols.map(c => c.getBoundingClientRect());
+      let ci = 0, best = 1e9; rects.forEach((r, i) => { const dd = (calP.x >= r.left && calP.x <= r.right) ? 0 : Math.min(Math.abs(calP.x - r.left), Math.abs(calP.x - r.right)); if (dd < best) { best = dd; ci = i; } });
+      const oi = keys.indexOf(calP.origKey), px = CAL.px / 60, S = CAL.start * 60, E = CAL.end * 60, dur = calDur(it);
+      const dy = (calP.y - calP.y0) + (sc.scrollTop - calP.sTop);
+      let nm = calSnap(calP.origMin + dy / px);
+      nm = Math.max(Math.min(S, calP.origMin), Math.min(nm, Math.max(S, E - dur)));
+      calP.newKey = keys[ci]; calP.newMin = nm;
+      const tx = (ci >= 0 && oi >= 0) ? rects[ci].left - rects[oi].left : 0;
+      calP.el.style.transform = `translate(${tx}px, ${(nm - calP.origMin) * px}px)`;
+      const d = parseDateKey(calP.newKey);
+      calP.tip.textContent = `${DAY_NAMES_AR[d.getDay()]} ${d.getDate()} · ${fmt12(calHM(nm))} – ${fmt12(calHM(Math.min(1439, nm + dur)))}`;
+      calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, calP.x - 90)) + 'px';
+      calP.tip.style.top = Math.max(60, calP.y - 70) + 'px';
+    }
+    function calStartResize(e) {
+      const it = INBOX.find(x => x.id === calP.id), el = calP.el;
+      calP.sTop = 0; calP.origMins = calDur(it); calP.newMins = calP.origMins; calP.capHit = false;
+      calP.startMin = calTm(it.dueTime);
+      try { e.target.setPointerCapture(e.pointerId); } catch (er) {}
+      const tip = document.createElement('div'); tip.className = 'cal-tip'; document.body.appendChild(tip); calP.tip = tip;
+      calP.tip.textContent = calP.origMins + ' د'; calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, e.clientX - 90)) + 'px'; calP.tip.style.top = Math.max(60, e.clientY - 70) + 'px';
+      el.classList.add('is-drag');
+    }
+    function calUpdateResize() {
+      const it = INBOX.find(x => x.id === calP.id); if (!it) return;
+      const px = CAL.px / 60, E = CAL.end * 60, r = calP.el.getBoundingClientRect();
+      let nm = calSnap((calP.y - r.top) / px); nm = Math.max(CAL.snap, nm);
+      let mx = Math.min(60, E - calP.startMin);
+      if (!it.light && it.dueDate) { const left = DAY_CAP_MINS - dayLoadMins(it.dueDate, it.id); if (left < mx) { mx = Math.max(0, left); } }
+      calP.capHit = nm > mx; nm = Math.min(nm, mx); if (nm < CAL.snap) nm = Math.min(CAL.snap, Math.max(5, mx));
+      calP.newMins = nm;
+      calP.el.style.height = Math.max(22, nm * px - 1) + 'px';
+      calP.tip.textContent = `${nm} د · ينتهي ${fmt12(calHM(Math.min(1439, calP.startMin + nm)))}`;
+      calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, calP.x - 90)) + 'px';
+      calP.tip.style.top = Math.max(60, calP.y - 70) + 'px';
+    }
+    function calPointerMove(e) {
+      if (!calP || e.pointerId !== calP.pid) return;
+      calP.x = e.clientX; calP.y = e.clientY;
+      const mv = Math.hypot(calP.x - calP.x0, calP.y - calP.y0);
+      if (calP.mode === 'wait') {
+        if (calP.type === 'mouse' && mv > 4) { clearTimeout(calP.timer); calStartDrag(); }
+        else if (mv > 9) { clearTimeout(calP.timer); calP = null; }
+      } else if (calP.mode === 'drag') calUpdateDrag();
+      else if (calP.mode === 'resize') calUpdateResize();
+    }
+    function calPointerUp(e) { if (calP && e.pointerId === calP.pid) calEndP(true); }
+    function calEndP(commit) {
+      const p = calP; if (!p) return; calP = null;
+      clearTimeout(p.timer); clearInterval(p.iv);
+      if (p.tip) p.tip.remove();
+      const it = INBOX.find(x => x.id === p.id);
+      if (p.mode === 'wait') {
+        if (commit && it && Date.now() - p.t0 < 330 && Math.hypot(p.x - p.x0, p.y - p.y0) < 10) calDialog(it);
+        return;
+      }
+      calJust = Date.now() + 450;
+      p.el.classList.remove('is-drag'); p.el.style.transform = '';
+      if (!commit || !it) { calRender(false); return; }
+      if (p.mode === 'drag') {
+        if (p.newKey !== p.origKey || p.newMin !== p.origMin) {
+          let ok = true;
+          if (p.newKey !== p.origKey) {
+            if (dayDiff(p.newKey) < 0) { showWarningToast('اليوم ده فات'); ok = false; }
+            else ok = tryAssignDay(it, p.newKey, Number(it.mins) || 0);
+          }
+          if (ok) { it.dueTime = calHM(p.newMin); saveState(); showInfoToast(`اتنقلت: ${dueLabel(it.dueDate).text} · ${fmt12(it.dueTime)}`); }
+        }
+      } else if (p.mode === 'resize') {
+        if (p.newMins !== p.origMins) {
+          if (p.capHit) showWarningToast('وصلت للحد الأقصى لليوم (' + fmtHM(DAY_CAP_MINS) + ' ساعات)');
+          it.mins = p.newMins; if (!it.running) it.remainingSec = it.mins * 60; saveState();
+        } else if (p.capHit) showWarningToast('مفيش وقت كفاية في اليوم ده');
+      }
+      calRender(false);
+    }
+    function calClick(e) {
+      if (Date.now() < calJust) return;
+      const col = e.target.closest('.cal-col'); if (!col || e.target.closest('.cal-ev')) return;
+      const key = col.dataset.key;
+      if (dayDiff(key) < 0) { showWarningToast('اليوم ده فات — مينفعش تضيف فيه'); return; }
+      const r = col.getBoundingClientRect(), mm = Math.floor((CAL.start * 60 + (e.clientY - r.top) / (CAL.px / 60)) / CAL.snap) * CAL.snap;
+      calDialog(null, { key, time: calHM(Math.max(0, Math.min(mm, 24 * 60 - CAL.snap))) });
+    }
+
+    // ---- نافذة إضافة / تعديل مهمة ----
+    function calDialog(it, init) {
+      const old = document.getElementById('cal-dlg'); if (old) old.remove();
+      const isNew = !it;
+      const secs = INBOX_SECTIONS.filter(s => s.inFilter !== false);
+      const st = { key: it ? it.dueDate : init.key, time: it ? (it.dueTime || '') : (init.time || ''), mins: it ? calDur(it) : CAL.defMins, sec: (secs[0] || INBOX_SECTIONS[0] || {}).id };
+      const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'cal-dlg';
+      const MINS = [5, 10, 15, 20, 30, 45, 60];
+      ov.innerHTML = `<div class="edit-ov-box">
+        <div style="font-size:15px; font-weight:800;">${isNew ? '➕ مهمة جديدة في التقويم' : '✏️ تعديل المهمة'}</div>
+        <input type="text" class="input-field" id="cd-name" placeholder="اسم المهمة" value="${it ? escapeHtml(it.label || '') : ''}" style="width:100%;">
+        <div class="row"><span class="lbl">اليوم</span><input type="date" class="input-field" id="cd-date" value="${st.key}" min="${toDateKey(logicalToday())}" style="flex:1; min-width:140px; font-size:16px;"></div>
+        <div class="row"><span class="lbl">الساعة</span><button type="button" class="keep-chip" id="cd-time" dir="ltr" style="font-weight:800;"></button></div>
+        <div class="row"><span class="lbl">المدة</span>${MINS.map(m => `<button type="button" class="keep-chip" data-cd-mins="${m}">${m} د</button>`).join('')}</div>
+        ${isNew ? `<div class="row"><span class="lbl">الفولدر</span><select id="cd-sec" class="input-field" style="flex:1; font-size:16px; padding:8px 10px;">${secs.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}</select></div>` : ''}
+        <div style="position:relative;"><textarea class="input-field" id="edit-cal-note-${isNew ? 'new' : it.id}" placeholder="ملاحظات (اختياري)" style="width:100%; min-height:70px;">${it && it.note ? escapeHtml(it.note) : ''}</textarea></div>
+        ${noteChipsHtml()}
+        <div class="row" style="margin-top:2px;">
+          <button type="button" class="timer-btn" id="cd-ok">${isNew ? '➕ إضافة' : 'تمام'}</button>
+          ${isNew ? '' : `<button type="button" class="icon-btn" id="cd-notime">شيل الميعاد</button><button type="button" class="icon-btn" id="cd-nodate" style="color:var(--red);">🚫 بدون تاريخ</button>`}
+          <button type="button" class="icon-btn" id="cd-cancel">${isNew ? 'إلغاء' : 'إلغاء التعديل'}</button>
+        </div></div>`;
+      document.body.appendChild(ov);
+      const $ = s => ov.querySelector(s);
+      const paint = () => {
+        $('#cd-time').textContent = st.time ? '⏰ ' + fmt12(st.time) : '⏰ من غير ساعة';
+        ov.querySelectorAll('[data-cd-mins]').forEach(b => b.classList.toggle('is-active', Number(b.dataset.cdMins) === st.mins));
+      };
+      paint();
+      bindNoteLists(ov);
+      ov.querySelectorAll('[data-cd-mins]').forEach(b => { b.onclick = () => { st.mins = Number(b.dataset.cdMins); paint(); }; });
+      $('#cd-date').onchange = e => { if (e.target.value) st.key = e.target.value; };
+      $('#cd-time').onclick = () => { try { document.activeElement && document.activeElement.blur(); } catch (er) {} openTimePicker(st.time, v => { st.time = v || ''; paint(); }, st.key, it && it.id); };
+      const close = () => { try { document.activeElement && document.activeElement.blur(); } catch (er) {} ov.remove(); };
+      const noteVal = () => $('#edit-cal-note-' + (isNew ? 'new' : it.id)).value.trim();
+      const commit = () => {
+        const dv = $('#cd-date').value; if (dv) st.key = dv;
+        const nm = $('#cd-name').value.trim();
+        if (isNew) {
+          if (!nm) { showWarningToast('اكتب اسم المهمة'); return false; }
+          if (!st.key) { showWarningToast('اختار اليوم'); return false; }
+          if (dayDiff(st.key) < 0) { showWarningToast('التاريخ ده فات'); return false; }
+          const secId = $('#cd-sec') ? $('#cd-sec').value : st.sec;
+          const ni = { id: Date.now(), label: nm, sectionId: secId, mins: st.mins, remainingSec: st.mins * 60 };
+          const nt = noteVal(); if (nt) ni.note = nt;
+          if (!tryAssignDay(ni, st.key, st.mins)) return false;
+          if (st.time) ni.dueTime = st.time;
+          INBOX.unshift(ni);
+        } else {
+          if (st.key !== it.dueDate || st.mins !== calDur(it)) {
+            if (dayDiff(st.key) < 0) { showWarningToast('التاريخ ده فات'); return false; }
+            if (!tryAssignDay(it, st.key, st.mins)) return false;
+          }
+          if (nm) it.label = nm;
+          if (st.time) it.dueTime = st.time; else delete it.dueTime;
+          const nt = noteVal(); if (nt) it.note = nt; else delete it.note;
+        }
+        saveState(); return true;
+      };
+      $('#cd-ok').onclick = () => { if (commit()) { close(); calRender(false); } };
+      $('#cd-cancel').onclick = close;
+      if (!isNew) {
+        $('#cd-notime').onclick = () => { delete it.dueTime; saveState(); close(); calRender(false); };
+        $('#cd-nodate').onclick = () => { delete it.dueDate; delete it.dueTime; saveState(); close(); calRender(false); showInfoToast('اتشال التاريخ — رجعت للإنبوكس من غير ميعاد'); };
+        ov.addEventListener('click', e => { if (e.target === ov) { if (commit()) { close(); calRender(false); } } });
+      } else ov.addEventListener('click', e => { if (e.target === ov) close(); });
+      if (isNew) setTimeout(() => { try { $('#cd-name').focus(); } catch (er) {} }, 60);
+    }
+
+    // ---- الإعدادات ----
+    function calSettings() {
+      const old = document.getElementById('cal-set'); if (old) old.remove();
+      const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'cal-set';
+      const hrs = (from, to, sel) => { let o = ''; for (let h = from; h <= to; h++) o += `<option value="${h}" ${h === sel ? 'selected' : ''}>${calHr(h)}${h === 24 ? ' (آخر اليوم)' : ''}</option>`; return o; };
+      const chips = (attr, arr, cur, fmt) => arr.map(v => `<button type="button" class="keep-chip ${v === cur ? 'is-active' : ''}" ${attr}="${v}">${fmt ? fmt(v) : v}</button>`).join('');
+      const paint = () => {
+        ov.innerHTML = `<div class="edit-ov-box">
+          <div style="font-size:15px; font-weight:800;">⚙️ إعدادات التقويم</div>
+          <div class="lbl">عدد الأيام الظاهرة</div>
+          <div class="row">${chips('data-s-days', [1, 2, 3, 4, 5, 7], CAL.days, v => v === 1 ? 'النهارده بس' : v === 7 ? 'أسبوع' : v + ' أيام')}</div>
+          <div class="lbl">ساعات اليوم المعروضة</div>
+          <div class="row"><span class="lbl">من</span><select id="cs-start" class="input-field" style="flex:1; font-size:16px; padding:8px;">${hrs(0, 22, CAL.start)}</select><span class="lbl">إلى</span><select id="cs-end" class="input-field" style="flex:1; font-size:16px; padding:8px;">${hrs(3, 24, CAL.end)}</select></div>
+          <div class="row">${[[6, 14], [7, 23], [8, 20], [9, 17], [6, 24]].map(([a, b]) => `<button type="button" class="keep-chip" data-s-range="${a}-${b}">${calHr(a)} – ${calHr(b)}</button>`).join('')}</div>
+          <div class="lbl">حجم الساعة (التكبير)</div>
+          <div class="row">${chips('data-s-px', [44, 64, 88, 116], CAL.px, v => ({ 44: 'صغير', 64: 'وسط', 88: 'كبير', 116: 'كبير جدًا' })[v])}</div>
+          <div class="lbl">خطوة التحريك (أقرب كام دقيقة)</div>
+          <div class="row">${chips('data-s-snap', [5, 10, 15, 30], CAL.snap, v => v + ' د')}</div>
+          <div class="lbl">مدة المهمة الجديدة الافتراضية</div>
+          <div class="row">${chips('data-s-def', [10, 15, 20, 30, 45, 60], CAL.defMins, v => v + ' د')}</div>
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800;"><input type="checkbox" id="cs-pr" ${CAL.prayers ? 'checked' : ''} style="width:20px; height:20px;"> 🕌 أوقات الصلاة (خطوط خضرا)</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800;"><input type="checkbox" id="cs-now" ${CAL.now ? 'checked' : ''} style="width:20px; height:20px;"> 🔴 خط الوقت الحالي</label>
+          <label style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800;"><input type="checkbox" id="cs-strip" ${CAL.strip ? 'checked' : ''} style="width:20px; height:20px;"> 📋 شريط المهام اللي ملهاش ساعة</label>
+          <div class="row"><button type="button" class="timer-btn" id="cs-ok">تمام</button><button type="button" class="icon-btn" id="cs-reset">الافتراضي</button></div></div>`;
+        bind();
+      };
+      const apply = () => { calNormalize(); saveState(); calRender(false); };
+      const bind = () => {
+        const q = s => ov.querySelectorAll(s);
+        q('[data-s-days]').forEach(b => b.onclick = () => { CAL.days = Number(b.dataset.sDays); apply(); paint(); });
+        q('[data-s-px]').forEach(b => b.onclick = () => { CAL.px = Number(b.dataset.sPx); apply(); paint(); });
+        q('[data-s-snap]').forEach(b => b.onclick = () => { CAL.snap = Number(b.dataset.sSnap); apply(); paint(); });
+        q('[data-s-def]').forEach(b => b.onclick = () => { CAL.defMins = Number(b.dataset.sDef); apply(); paint(); });
+        q('[data-s-range]').forEach(b => b.onclick = () => { const [a, c] = b.dataset.sRange.split('-').map(Number); CAL.start = a; CAL.end = c; apply(); paint(); });
+        ov.querySelector('#cs-start').onchange = e => { CAL.start = Number(e.target.value); if (CAL.end < CAL.start + 3) CAL.end = Math.min(24, CAL.start + 3); apply(); paint(); };
+        ov.querySelector('#cs-end').onchange = e => { CAL.end = Number(e.target.value); if (CAL.start > CAL.end - 3) CAL.start = Math.max(0, CAL.end - 3); apply(); paint(); };
+        ov.querySelector('#cs-pr').onchange = e => { CAL.prayers = e.target.checked; apply(); };
+        ov.querySelector('#cs-now').onchange = e => { CAL.now = e.target.checked; apply(); };
+        ov.querySelector('#cs-strip').onchange = e => { CAL.strip = e.target.checked; apply(); };
+        ov.querySelector('#cs-ok').onclick = () => ov.remove();
+        ov.querySelector('#cs-reset').onclick = () => { Object.assign(CAL, CAL_DEF); apply(); paint(); };
+      };
+      ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
+      document.body.appendChild(ov); paint();
+    }
+    document.getElementById('open-cal-btn').addEventListener('click', openCalendar);
+    function calUpdateBtn() {
+      const b = document.getElementById('open-cal-btn'); if (!b) return;
+      const tk = toDateKey(logicalToday());
+      const n = INBOX.filter(i => i.dueDate === tk && i.dueTime).length;
+      const p = document.getElementById('cal-launcher-pill'); if (p) p.textContent = n;
+      b.classList.toggle('is-empty', n === 0);
+    }
 
     render();
     setInterval(updateHourClock, 1000);
