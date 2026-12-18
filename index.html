@@ -10760,7 +10760,7 @@
         ${noteChipsHtml()}
         <div class="row" style="margin-top:2px;">
           <button type="button" class="timer-btn" id="cd-ok">${isNew ? '➕ إضافة' : 'تمام'}</button>
-          ${isNew ? '' : `<button type="button" class="icon-btn" id="cd-notime">شيل الميعاد</button><button type="button" class="icon-btn" id="cd-nodate" style="color:var(--red);">🚫 بدون تاريخ</button>`}
+          ${isNew ? '' : `<button type="button" class="timer-btn" id="cd-done" style="background:var(--green);">✓ تم</button><button type="button" class="icon-btn" id="cd-notime">شيل الميعاد</button><button type="button" class="icon-btn" id="cd-nodate" style="color:var(--red);">🚫 بدون تاريخ</button>`}
           <button type="button" class="icon-btn" id="cd-cancel">${isNew ? 'إلغاء' : 'إلغاء التعديل'}</button>
         </div></div>`;
       document.body.appendChild(ov);
@@ -10804,6 +10804,18 @@
       $('#cd-ok').onclick = () => { if (commit()) { close(); calRender(false); } };
       $('#cd-cancel').onclick = close;
       if (!isNew) {
+        $('#cd-done').onclick = () => {
+          const idx = INBOX.findIndex(x => x.id === it.id); if (idx === -1) return;
+          commit();
+          const removed = INBOX[idx]; INBOX.splice(idx, 1);
+          const logId = Date.now() + Math.floor(Math.random() * 1000);
+          COMPLETED.unshift({ logId, label: removed.label, mins: removed.mins || 0, completedAt: Date.now() });
+          const nextClone = inboxSpawnNext(removed);
+          showUndo(removed, idx, logId, 'inbox');
+          if (nextClone && lastRemoved) lastRemoved.extraId = nextClone.id;
+          if (nextClone) showInfoToast(`🔁 المرة الجاية: ${dueLabel(nextClone.dueDate).text}`);
+          saveState(); close(); calRender(false); render(); checkCompletedMilestoneToast();
+        };
         $('#cd-notime').onclick = () => { delete it.dueTime; saveState(); close(); calRender(false); };
         $('#cd-nodate').onclick = () => { delete it.dueDate; delete it.dueTime; saveState(); close(); calRender(false); showInfoToast('اتشال التاريخ — رجعت للإنبوكس من غير ميعاد'); };
         ov.addEventListener('click', e => { if (e.target === ov) { if (commit()) { close(); calRender(false); } } });
