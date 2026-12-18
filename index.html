@@ -10519,7 +10519,21 @@
     const calT = mm => { const h = Math.floor(mm / 60) % 24; return ((h % 12) || 12) + ':' + pad2(mm % 60); };
     const calHr = h => { h = h % 24; return ((h % 12) || 12) + (h < 12 ? ' ص' : ' م'); };
     const calDur = it => Number(it.mins) > 0 ? Number(it.mins) : 30;
-    const calSecColor = it => ((INBOX_SECTIONS.find(s => s.id === it.sectionId) || INBOX_SECTIONS[0] || {}).color) || '#4f75ff';
+    const calSecColor = it => it.isRtn ? it.color : ((INBOX_SECTIONS.find(s => s.id === it.sectionId) || INBOX_SECTIONS[0] || {}).color) || '#4f75ff';
+    function calRtnView(r) {
+      const sc = ROUTINE_SECTIONS.find(x => x.id === (r.sectionId || ROUTINE_SECTIONS[0].id)) || ROUTINE_SECTIONS[0] || {};
+      return { id: 'r' + r.id, _r: r, isRtn: true, label: r.label, mins: r.mins, dueDate: repTodayKey(), dueTime: r.dayTime.t, color: sc.color || '#4f75ff' };
+    }
+    function calRtnViews() {
+      const k = repTodayKey();
+      return ROUTINE.filter(r => r.dayTime && r.dayTime.k === k && r.dayTime.t && Number(r.mins) > 0 && rtnShownToday(r, k)).map(calRtnView);
+    }
+    function calFind(id) {
+      const sid = String(id);
+      if (sid[0] === 'r') { const r = ROUTINE.find(x => 'r' + x.id === sid); return (r && r.dayTime && r.dayTime.k === repTodayKey()) ? calRtnView(r) : null; }
+      return INBOX.find(x => String(x.id) === sid);
+    }
+    function calOpenItem(it) { if (it.isRtn) calRtnDialog(it); else calDialog(it); }
     let calFirst = null, calP = null, calJust = 0, calNowT = null;
 
     function calTimeOf(i) { return (i.dayTime && i.dayTime.k === i.dueDate) ? (i.dayTime.t || '') : (i.dueTime || ''); }
@@ -10578,7 +10592,7 @@
       const S = CAL.start * 60, E = CAL.end * 60, px = CAL.px / 60, H = (E - S) * px, many = CAL.days >= 5;
       const fd = parseDateKey(keys[0]), ld = parseDateKey(keys[keys.length - 1]);
       const range = CAL.days === 1 ? `${DAY_NAMES_AR[fd.getDay()]} ${fd.getDate()} ${ATT_MONTHS[fd.getMonth()]}` : (fd.getMonth() === ld.getMonth() ? `${fd.getDate()} – ${ld.getDate()} ${ATT_MONTHS[ld.getMonth()]}` : `${fd.getDate()} ${ATT_MONTHS[fd.getMonth()]} – ${ld.getDate()} ${ATT_MONTHS[ld.getMonth()]}`);
-      const items = INBOX.filter(i => i.dueDate && keys.includes(i.dueDate));
+      const items = INBOX.filter(i => i.dueDate && keys.includes(i.dueDate)).concat(calRtnViews().filter(v => keys.includes(v.dueDate)));
       const inGrid = i => { if (!calTimeOf(i)) return false; const s = calTm(calTimeOf(i)); return s < E && s + calDur(i) > S; };
       const stripBy = {}; keys.forEach(k => { stripBy[k] = []; });
       let strips = 0;
@@ -10599,7 +10613,7 @@
           const w = 100 / ev.lanes, r = ev.lane * w;
           const lines = Math.max(1, Math.floor((hh - 16) / 14));
           h += `<div class="cal-ev ${i.light ? 'is-light' : ''}" data-id="${i.id}" style="top:${top}px; height:${hh}px; right:calc(${r}% + 1px); width:calc(${w}% - 2px); --c:${calSecColor(i)};">
-            <span class="t" style="-webkit-line-clamp:${lines};">${i.note ? '📝 ' : ''}${escapeHtml(i.label || '')}</span>${hh >= 40 ? `<div class="tm">${calT(ev.s)}–${calT(ev.e)}</div>` : ''}<span class="cal-rs" data-rs="1"></span></div>`;
+            <span class="t" style="-webkit-line-clamp:${lines};">${i.isRtn ? '🔁 ' : ''}${i.note ? '📝 ' : ''}${escapeHtml(i.label || '')}</span>${hh >= 40 ? `<div class="tm">${calT(ev.s)}–${calT(ev.e)}</div>` : ''}${i.isRtn ? '' : '<span class="cal-rs" data-rs="1"></span>'}</div>`;
         });
         cols += `<div class="cal-col ${isT ? 'is-today' : ''} ${past ? 'is-past' : ''}" data-key="${k}" style="height:${H}px; --ph:${CAL.px}px;">${h}</div>`;
         const sl = stripBy[k];
@@ -10627,20 +10641,20 @@
       m.querySelector('#cal-prev').onclick = () => { const d = parseDateKey(calFirst); d.setDate(d.getDate() - CAL.days); calFirst = toDateKey(d); calRender(false); };
       m.querySelector('#cal-next').onclick = () => { const d = parseDateKey(calFirst); d.setDate(d.getDate() + CAL.days); calFirst = toDateKey(d); calRender(false); };
       m.querySelector('#cal-today').onclick = () => { calFirst = toDateKey(logicalToday()); calRender(true); };
-      m.querySelectorAll('[data-cal-chip]').forEach(b => { b.onclick = () => { const it = INBOX.find(x => String(x.id) === b.dataset.calChip); if (it) calDialog(it); }; });
+      m.querySelectorAll('[data-cal-chip]').forEach(b => { b.onclick = () => { const it = calFind(b.dataset.calChip); if (it) calOpenItem(it); }; });
     }
 
     // ---- ضغط / سحب / تغيير المدة ----
     function calSnap(v) { return Math.round(v / CAL.snap) * CAL.snap; }
     function calPointerDown(e) {
       const ev = e.target.closest('.cal-ev'); if (!ev || calP) return;
-      const it = INBOX.find(x => String(x.id) === ev.dataset.id); if (!it) return;
+      const it = calFind(ev.dataset.id); if (!it) return;
       const rs = !!e.target.closest('.cal-rs');
       calP = { id: it.id, el: ev, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, mode: 'wait', rs, pid: e.pointerId, type: e.pointerType, t0: Date.now() };
       calP.timer = setTimeout(() => { if (calP && calP.mode === 'wait') { if (calP.rs) calStartResize(); else calStartDrag(); } }, e.pointerType === 'mouse' ? 150 : (rs ? 280 : 330));
     }
     function calStartDrag() {
-      const m = calEl(), sc = m.querySelector('.cal-scroll'), it = INBOX.find(x => x.id === calP.id); if (!it) { calP = null; return; }
+      const m = calEl(), sc = m.querySelector('.cal-scroll'), it = calFind(calP.id); if (!it) { calP = null; return; }
       calP.mode = 'drag'; calP.sTop = sc.scrollTop; calP.origKey = it.dueDate; calP.origMin = calTm(calTimeOf(it)); calP.newKey = it.dueDate; calP.newMin = calP.origMin;
       calP.el.classList.add('is-drag');
       try { calP.el.setPointerCapture(calP.pid); } catch (er) {}
@@ -10654,7 +10668,7 @@
       calUpdateDrag();
     }
     function calUpdateDrag() {
-      const m = calEl(), sc = m.querySelector('.cal-scroll'), it = INBOX.find(x => x.id === calP.id); if (!it) return;
+      const m = calEl(), sc = m.querySelector('.cal-scroll'), it = calFind(calP.id); if (!it) return;
       const keys = calKeys(), cols = [...m.querySelectorAll('.cal-col')], rects = cols.map(c => c.getBoundingClientRect());
       let ci = 0, best = 1e9; rects.forEach((r, i) => { const dd = (calP.x >= r.left && calP.x <= r.right) ? 0 : Math.min(Math.abs(calP.x - r.left), Math.abs(calP.x - r.right)); if (dd < best) { best = dd; ci = i; } });
       const oi = keys.indexOf(calP.origKey), px = CAL.px / 60, S = CAL.start * 60, E = CAL.end * 60, dur = calDur(it);
@@ -10670,7 +10684,7 @@
       calP.tip.style.top = Math.max(60, calP.y - 70) + 'px';
     }
     function calStartResize() {
-      const it = INBOX.find(x => x.id === calP.id), el = calP.el;
+      const it = calFind(calP.id), el = calP.el;
       calP.mode = 'resize';
       calP.sTop = 0; calP.origMins = calDur(it); calP.newMins = calP.origMins; calP.capHit = false;
       calP.startMin = calTm(calTimeOf(it));
@@ -10680,7 +10694,7 @@
       el.classList.add('is-drag');
     }
     function calUpdateResize() {
-      const it = INBOX.find(x => x.id === calP.id); if (!it) return;
+      const it = calFind(calP.id); if (!it) return;
       const px = CAL.px / 60, E = CAL.end * 60, r = calP.el.getBoundingClientRect();
       let nm = calSnap((calP.y - r.top) / px); nm = Math.max(CAL.snap, nm);
       let mx = Math.min(60, E - calP.startMin);
@@ -10707,9 +10721,9 @@
       const p = calP; if (!p) return; calP = null;
       clearTimeout(p.timer); clearInterval(p.iv);
       if (p.tip) p.tip.remove();
-      const it = INBOX.find(x => x.id === p.id);
+      const it = calFind(p.id);
       if (p.mode === 'wait') {
-        if (commit && it && Date.now() - p.t0 < 330 && Math.hypot(p.x - p.x0, p.y - p.y0) < 10) calDialog(it);
+        if (commit && it && Date.now() - p.t0 < 330 && Math.hypot(p.x - p.x0, p.y - p.y0) < 10) calOpenItem(it);
         return;
       }
       calJust = Date.now() + 450;
@@ -10718,7 +10732,11 @@
       if (p.mode === 'drag') {
         if (p.newKey !== p.origKey || p.newMin !== p.origMin) {
           let ok = true;
-          if (p.newKey !== p.origKey) {
+          if (it.isRtn) {
+            if (p.newKey !== p.origKey) { showWarningToast('الروتين بميعاد النهارده بس — غيّر يومه من قائمة النهارده'); ok = false; }
+            else { it._r.dayTime = { k: it.dueDate, t: calHM(p.newMin) }; saveState(); showInfoToast('اتنقلت: ' + fmt12(calHM(p.newMin))); }
+            ok = false;
+          } else if (p.newKey !== p.origKey) {
             if (dayDiff(p.newKey) < 0) { showWarningToast('اليوم ده فات'); ok = false; }
             else ok = tryAssignDay(it, p.newKey, Number(it.mins) || 0);
           }
@@ -10823,6 +10841,29 @@
       if (isNew) setTimeout(() => { try { $('#cd-name').focus(); } catch (er) {} }, 60);
     }
 
+    function calRtnDialog(it) {
+      const old = document.getElementById('cal-dlg'); if (old) old.remove();
+      const r = it._r, k = repTodayKey();
+      const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'cal-dlg';
+      ov.innerHTML = `<div class="edit-ov-box">
+        <div style="font-size:15px; font-weight:800;">🔁 ${escapeHtml(r.label || '')}</div>
+        <div class="row"><span class="lbl">الساعة (النهارده بس)</span><button type="button" class="keep-chip" id="cd-time" dir="ltr" style="font-weight:800;">⏰ ${fmt12(r.dayTime.t)}</button></div>
+        <div class="max-hint" style="white-space:normal; max-width:none;">${r.mins} د · الميعاد ده للنهارده بس، التكرار مش بيتغير.</div>
+        <div class="row"><button type="button" class="timer-btn" id="cd-done" style="background:var(--green);">✓ تم</button><button type="button" class="timer-btn" id="cd-hour" style="background:var(--text-soft);">للساعة</button><button type="button" class="icon-btn" id="cd-notime">شيل الميعاد</button><button type="button" class="icon-btn" id="cd-cancel">إغلاق</button></div></div>`;
+      document.body.appendChild(ov);
+      const $ = s => ov.querySelector(s);
+      const close = () => ov.remove();
+      $('#cd-time').onclick = () => openTimePicker(r.dayTime.t, v => { r.dayTime = { k, t: v || '' }; saveState(); close(); calRender(false); }, k, r.id);
+      $('#cd-notime').onclick = () => { r.dayTime = { k, t: '' }; saveState(); close(); calRender(false); };
+      $('#cd-done').onclick = () => {
+        if (r.running) { r.remainingSec = r.endAt ? Math.max(0, Math.ceil((r.endAt - Date.now()) / 1000)) : r.remainingSec; r.running = false; r.endAt = null; }
+        toggleRoutineDone(r.id); showUndo({ id: r.id }, 0, 0, 'rmir'); saveState(); close(); calRender(false); render();
+      };
+      $('#cd-hour').onclick = () => { close(); rtnToHour(r.id); saveState(); calRender(false); };
+      $('#cd-cancel').onclick = close;
+      ov.addEventListener('click', e => { if (e.target === ov) close(); });
+    }
+
     // ---- الإعدادات ----
     function calSettings() {
       const old = document.getElementById('cal-set'); if (old) old.remove();
@@ -10918,7 +10959,7 @@
       const find = row => { const id = row.dataset.tlId; return row.dataset.tlKind === 'rtn' ? ROUTINE.find(x => String(x.id) === id) : INBOX.find(x => String(x.id) === id); };
       m.querySelectorAll('.tl-row').forEach(row => {
         const it = find(row), kind = row.dataset.tlKind; if (!it) return;
-        row.querySelector('[data-tl-time]').onclick = () => tlSetTime(it, kind);
+        row.querySelector('[data-tl-time]').onclick = () => tlTimeDialog(it, kind);
         row.querySelector('[data-tl-day]').onclick = () => tlDayMenu(it, kind);
         row.querySelector('[data-tl-done]').onclick = () => tlDone(it, kind);
         row.querySelector('[data-tl-hour]').onclick = () => tlHour(it, kind);
@@ -10981,6 +11022,39 @@
       promoteInboxNow(it.id, pm); saveState(); tlAfter(); showInfoToast('اتنقلت للساعة');
     }
     function tlAfter() { saveState(); tlRender(); if (!calEl().classList.contains('hidden')) calRender(false); }
+    function tlTimeDialog(it, kind) {
+      const old = document.getElementById('tl-dlg'); if (old) old.remove();
+      const k = tlTodayKey(), isR = kind === 'rtn';
+      const st = { t: tlTime(it), mins: Number(it.mins) > 0 ? Number(it.mins) : 0 };
+      const MINS = [5, 10, 15, 20, 30, 45, 60];
+      const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'tl-dlg';
+      ov.innerHTML = `<div class="edit-ov-box" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="font-size:14px; font-weight:800;">⏰ ${escapeHtml(it.label || '')}</div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"><span class="lbl" style="font-size:12px; font-weight:800; color:var(--text-soft);">الساعة</span><button type="button" class="keep-chip" id="tt-time" dir="ltr" style="font-weight:800;"></button><button type="button" class="icon-btn" id="tt-clear" style="padding:5px 10px;">شيل</button></div>
+        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;"><span class="lbl" style="font-size:12px; font-weight:800; color:var(--text-soft);">المدة</span>${MINS.map(m => `<button type="button" class="keep-chip" data-tt-m="${m}">${m} د</button>`).join('')}</div>
+        <div class="max-hint" style="white-space:normal; max-width:none; line-height:1.6;">${(isR || it.repeat) ? 'الساعة للنهارده بس، والتكرار مش بيتغير.' : ''}${isR ? ' المدة بتتغير في الروتين نفسه.' : ''}</div>
+        <div style="display:flex; gap:6px;"><button type="button" class="timer-btn" id="tt-ok">تمام</button><button type="button" class="icon-btn" id="tt-cancel">إلغاء</button></div></div>`;
+      document.body.appendChild(ov);
+      const $ = q => ov.querySelector(q);
+      const paint = () => { $('#tt-time').textContent = st.t ? '⏰ ' + fmt12(st.t) : '⏰ من غير ساعة'; ov.querySelectorAll('[data-tt-m]').forEach(b => b.classList.toggle('is-active', Number(b.dataset.ttM) === st.mins)); };
+      paint();
+      ov.querySelectorAll('[data-tt-m]').forEach(b => { b.onclick = () => { st.mins = Number(b.dataset.ttM); paint(); }; });
+      $('#tt-time').onclick = () => openTimePicker(st.t, v => { st.t = v || ''; paint(); }, k, it.id);
+      $('#tt-clear').onclick = () => { st.t = ''; paint(); };
+      const close = () => ov.remove();
+      $('#tt-ok').onclick = () => {
+        if (st.mins > 0 && st.mins !== Number(it.mins)) {
+          if (!isR && !it.light && it.dueDate) { if (!tryAssignDay(it, it.dueDate, st.mins)) return; }
+          else it.mins = st.mins;
+          if (!it.running && !(isR && it.doneToday)) it.remainingSec = st.mins * 60;
+        }
+        if (isR || it.repeat) it.dayTime = { k, t: st.t };
+        else { if (st.t) it.dueTime = st.t; else delete it.dueTime; delete it.dayTime; }
+        close(); tlAfter();
+      };
+      $('#tt-cancel').onclick = close;
+      ov.addEventListener('click', e => { if (e.target === ov) close(); });
+    }
     function tlSetTime(it, kind) {
       const k = tlTodayKey();
       try { document.activeElement && document.activeElement.blur(); } catch (e) {}
