@@ -1414,8 +1414,8 @@
     .cal-ev .t { display:-webkit-box; -webkit-box-orient:vertical; overflow:hidden; word-break:break-word; }
     .cal-ev .tm { font-size:9.5px; font-weight:700; opacity:.7; direction:ltr; text-align:right; white-space:nowrap; }
     .cal-ev.is-drag { z-index:20; box-shadow:0 10px 24px rgba(0,0,0,.35); transition:none; opacity:.95; outline:2px solid var(--blue); }
-    .cal-rs { position:absolute; left:0; right:0; bottom:0; height:18px; touch-action:none; cursor:ns-resize; display:flex; align-items:flex-end; justify-content:center; padding-bottom:3px; }
-    .cal-rs::after { content:''; width:22px; height:3px; border-radius:3px; background:var(--c, var(--blue)); opacity:.7; }
+    .cal-rs { position:absolute; bottom:0; left:50%; width:min(46px, 70%); margin-left:calc(min(46px, 70%) / -2); height:14px; touch-action:pan-y; cursor:ns-resize; display:flex; align-items:flex-end; justify-content:center; padding-bottom:2px; }
+    .cal-rs::after { content:''; width:26px; height:4px; border-radius:3px; background:var(--c, var(--blue)); opacity:.7; }
     .cal-now { position:absolute; left:0; right:0; height:0; border-top:2px solid var(--red); z-index:6; pointer-events:none; }
     .cal-now::before { content:''; position:absolute; right:-4px; top:-5px; width:8px; height:8px; border-radius:50%; background:var(--red); }
     .cal-pr { position:absolute; left:0; right:0; height:0; border-top:1.5px dashed #10b981; z-index:1; pointer-events:none; opacity:.8; }
@@ -1428,7 +1428,9 @@
     .tl-scroll { flex:1; overflow-y:auto; overscroll-behavior:contain; padding:0 10px 30px; }
     .tl-h { font-size:11px; font-weight:800; color:var(--text-soft); padding:10px 4px 4px; display:flex; gap:6px; align-items:center; }
     .tl-h span { background:var(--item); border-radius:999px; padding:0 7px; font-size:10px; }
-    .tl-row { display:flex; align-items:center; gap:8px; padding:5px 8px; margin-bottom:4px; background:var(--card); border:1px solid var(--border); border-radius:11px; }
+    .tl-row { margin-bottom:4px; border-radius:11px; }
+    .tl-sc { flex-direction:row !important; align-items:center; gap:8px; padding:5px 8px !important; touch-action:pan-y; }
+    .tl-row.tl-open .swipe-content { transition:transform .15s; }
     .tl-main { flex:1; min-width:0; }
     .tl-t { font-size:12.5px; font-weight:800; line-height:1.3; word-break:break-word; }
     .tl-m { font-size:10px; font-weight:700; color:var(--text-soft); line-height:1.3; }
@@ -10612,7 +10614,7 @@
         <div class="cal-heads"><div class="cal-gut"></div>${heads}</div>
         ${CAL.strip && strips ? `<div class="cal-strip"><div class="cal-gut">بدون<br>ميعاد</div>${stripCells}</div>` : ''}
         <div class="cal-scroll"><div class="cal-grid"><div class="cal-gut" style="height:${H}px;">${gl}</div>${cols}</div></div>
-        <div class="cal-empty-hint">اضغط على مكان فاضي = مهمة جديدة · اضغط ضغطة طويلة على مهمة واسحبها للتحريك · امسك الخط اللي تحتها لتغيير المدة</div>`;
+        <div class="cal-empty-hint">اضغط على مكان فاضي = مهمة جديدة · اضغط ضغطة طويلة على مهمة واسحبها للتحريك · اضغط ضغطة طويلة على الخط الصغير تحتها لتغيير المدة</div>`;
       const sc = m.querySelector('.cal-scroll');
       if (scrollNow || keepTop === null) {
         const n = new Date(), nmm = n.getHours() * 60 + n.getMinutes();
@@ -10634,9 +10636,8 @@
       const ev = e.target.closest('.cal-ev'); if (!ev || calP) return;
       const it = INBOX.find(x => String(x.id) === ev.dataset.id); if (!it) return;
       const rs = !!e.target.closest('.cal-rs');
-      calP = { id: it.id, el: ev, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, mode: rs ? 'resize' : 'wait', pid: e.pointerId, type: e.pointerType, t0: Date.now() };
-      if (rs) calStartResize(e);
-      else calP.timer = setTimeout(() => { if (calP && calP.mode === 'wait') calStartDrag(); }, e.pointerType === 'mouse' ? 150 : 330);
+      calP = { id: it.id, el: ev, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, mode: 'wait', rs, pid: e.pointerId, type: e.pointerType, t0: Date.now() };
+      calP.timer = setTimeout(() => { if (calP && calP.mode === 'wait') { if (calP.rs) calStartResize(); else calStartDrag(); } }, e.pointerType === 'mouse' ? 150 : (rs ? 280 : 330));
     }
     function calStartDrag() {
       const m = calEl(), sc = m.querySelector('.cal-scroll'), it = INBOX.find(x => x.id === calP.id); if (!it) { calP = null; return; }
@@ -10668,13 +10669,14 @@
       calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, calP.x - 90)) + 'px';
       calP.tip.style.top = Math.max(60, calP.y - 70) + 'px';
     }
-    function calStartResize(e) {
+    function calStartResize() {
       const it = INBOX.find(x => x.id === calP.id), el = calP.el;
+      calP.mode = 'resize';
       calP.sTop = 0; calP.origMins = calDur(it); calP.newMins = calP.origMins; calP.capHit = false;
       calP.startMin = calTm(calTimeOf(it));
-      try { e.target.setPointerCapture(e.pointerId); } catch (er) {}
+      try { el.setPointerCapture(calP.pid); } catch (er) {}
       const tip = document.createElement('div'); tip.className = 'cal-tip'; document.body.appendChild(tip); calP.tip = tip;
-      calP.tip.textContent = calP.origMins + ' د'; calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, e.clientX - 90)) + 'px'; calP.tip.style.top = Math.max(60, e.clientY - 70) + 'px';
+      calP.tip.textContent = calP.origMins + ' د'; calP.tip.style.left = Math.max(8, Math.min(window.innerWidth - 190, calP.x - 90)) + 'px'; calP.tip.style.top = Math.max(60, calP.y - 70) + 'px';
       el.classList.add('is-drag');
     }
     function calUpdateResize() {
@@ -10695,7 +10697,7 @@
       calP.x = e.clientX; calP.y = e.clientY;
       const mv = Math.hypot(calP.x - calP.x0, calP.y - calP.y0);
       if (calP.mode === 'wait') {
-        if (calP.type === 'mouse' && mv > 4) { clearTimeout(calP.timer); calStartDrag(); }
+        if (calP.type === 'mouse' && mv > 4) { clearTimeout(calP.timer); if (calP.rs) calStartResize(); else calStartDrag(); }
         else if (mv > 9) { clearTimeout(calP.timer); calP = null; }
       } else if (calP.mode === 'drag') calUpdateDrag();
       else if (calP.mode === 'resize') calUpdateResize();
@@ -10867,7 +10869,7 @@
         if (it.dueDate === k) rows.push({ kind: 'task', it });
         else if (it.dueDate && it.dueDate < k) rows.push({ kind: 'late', it });
       });
-      ROUTINE.forEach(it => { if (rtnShownToday(it, k)) rows.push({ kind: 'rtn', it }); });
+      ROUTINE.forEach(it => { const sc = ROUTINE_SECTIONS.find(x => x.id === (it.sectionId || ROUTINE_SECTIONS[0].id)) || ROUTINE_SECTIONS[0]; if (sc && sc.inFilter && rtnShownToday(it, k)) rows.push({ kind: 'rtn', it }); });
       rows.forEach(r => { r.t = tlTime(r.it); });
       const ord = { task: 0, late: 1, light: 2, rtn: 3 };
       const timed = rows.filter(r => r.t).sort((a, b) => a.t.localeCompare(b.t) || ord[a.kind] - ord[b.kind]);
@@ -10879,14 +10881,16 @@
       const over = (it.dayTime && it.dayTime.k === tlTodayKey() && (it.repeat || r.kind === 'rtn')) ? ' · اليوم بس' : '';
       const late = r.kind === 'late' ? ` · <span style="color:var(--red);">متأخر ${Math.abs(dayDiff(it.dueDate))} يوم</span>` : '';
       const mins = Number(it.mins) > 0 ? ` · ${it.mins} د` : '';
-      return `<div class="tl-row" data-tl-kind="${r.kind}" data-tl-id="${it.id}">
+      return `<div class="swipe-wrap tl-row" data-tl-kind="${r.kind}" data-tl-id="${it.id}">
+        <div class="swipe-actions" style="padding:0 8px;"><button type="button" class="timer-btn" data-tl-done="1" style="padding:6px 10px; background:var(--green);">✓ تم</button><button type="button" class="timer-btn" data-tl-hour="1" style="padding:6px 10px;">للساعة</button></div>
+        <div class="swipe-content tl-sc">
         <button type="button" class="tl-time ${r.t ? 'has' : ''}" data-tl-time="1" dir="ltr">${r.t ? fmt12(r.t) : '⏰'}</button>
         <div class="tl-main"><div class="tl-t">${TL_KIND[r.kind]} ${escapeHtml(it.label || '')}</div><div class="tl-m">${mins.replace(/^ · /, '')}${rep}${over}${late}</div></div>
-        <button type="button" class="tl-day" data-tl-day="1" title="غيّر اليوم">📅</button></div>`;
+        <button type="button" class="tl-day" data-tl-day="1" title="غيّر اليوم">📅</button></div></div>`;
     }
     function tlRender() {
       let m = document.getElementById('tl-sheet');
-      if (!m) { m = document.createElement('div'); m.id = 'tl-sheet'; m.className = 'cal-ov'; m.style.zIndex = '200'; document.body.appendChild(m); }
+      if (!m) { m = document.createElement('div'); m.id = 'tl-sheet'; m.className = 'cal-ov'; m.style.zIndex = '190'; document.body.appendChild(m); }
       const sc0 = m.querySelector('.tl-scroll'); const keep = sc0 ? sc0.scrollTop : 0;
       const { timed, un } = tlBuild();
       const total = timed.length + un.length;
@@ -10904,7 +10908,65 @@
         const it = find(row), kind = row.dataset.tlKind; if (!it) return;
         row.querySelector('[data-tl-time]').onclick = () => tlSetTime(it, kind);
         row.querySelector('[data-tl-day]').onclick = () => tlDayMenu(it, kind);
+        row.querySelector('[data-tl-done]').onclick = () => tlDone(it, kind);
+        row.querySelector('[data-tl-hour]').onclick = () => tlHour(it, kind);
+        tlSwipe(row);
       });
+    }
+    function tlSwipe(wrap) {
+      const c = wrap.querySelector('.swipe-content'), W = 128;
+      let sx = 0, sy = 0, base = 0, on = false, sw = false, lock = false, pid = 0;
+      const isOpen = () => wrap.classList.contains('tl-open');
+      const closeOthers = () => document.querySelectorAll('#tl-sheet .tl-open').forEach(o => { if (o !== wrap) { o.classList.remove('tl-open'); o.querySelector('.swipe-content').style.transform = ''; } });
+      c.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (!isOpen() && e.target.closest('button')) return;
+        on = true; sx = e.clientX; sy = e.clientY; base = isOpen() ? W : 0; sw = false; lock = false; pid = e.pointerId;
+      });
+      c.addEventListener('pointermove', e => {
+        if (!on || e.pointerId !== pid) return;
+        const dx = e.clientX - sx, dy = e.clientY - sy;
+        if (!lock) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; lock = true; if (Math.abs(dx) > Math.abs(dy)) { sw = true; wrap.classList.add('is-swiping'); try { c.setPointerCapture(pid); } catch (er) {} } else { on = false; return; } }
+        if (sw) c.style.transform = `translate3d(${Math.max(0, Math.min(W + 12, base + dx))}px,0,0)`;
+      });
+      const end = e => {
+        if (!on || e.pointerId !== pid) return; on = false; wrap.classList.remove('is-swiping');
+        if (!sw) return;
+        const x = base + (e.clientX - sx);
+        if (x > W / 2) { closeOthers(); wrap.classList.add('tl-open'); c.style.transform = `translate3d(${W}px,0,0)`; }
+        else { wrap.classList.remove('tl-open'); c.style.transform = ''; }
+        wrap._swiped = Date.now();
+      };
+      c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
+      c.addEventListener('click', e => {
+        if (wrap._swiped && Date.now() - wrap._swiped < 350) { e.stopPropagation(); e.preventDefault(); return; }
+        if (isOpen()) { e.stopPropagation(); e.preventDefault(); wrap.classList.remove('tl-open'); c.style.transform = ''; }
+      }, true);
+    }
+    function tlDone(it, kind) {
+      if (kind === 'rtn') {
+        if (it.running) { it.remainingSec = it.endAt ? Math.max(0, Math.ceil((it.endAt - Date.now()) / 1000)) : it.remainingSec; it.running = false; it.endAt = null; }
+        toggleRoutineDone(it.id); showUndo({ id: it.id }, 0, 0, 'rmir'); saveState(); render(); tlAfter(); return;
+      }
+      const idx = INBOX.findIndex(x => x.id === it.id); if (idx === -1) return;
+      const removed = INBOX[idx]; INBOX.splice(idx, 1);
+      const logId = Date.now() + Math.floor(Math.random() * 1000);
+      COMPLETED.unshift({ logId, label: removed.label, mins: removed.mins || 0, completedAt: Date.now() });
+      const nextClone = inboxSpawnNext(removed);
+      showUndo(removed, idx, logId, 'inbox');
+      if (nextClone && lastRemoved) lastRemoved.extraId = nextClone.id;
+      if (nextClone) showInfoToast(`🔁 المرة الجاية: ${dueLabel(nextClone.dueDate).text}`);
+      saveState(); render(); tlAfter(); checkCompletedMilestoneToast();
+    }
+    function tlHour(it, kind) {
+      if (kind === 'rtn') { rtnToHour(it.id); saveState(); tlAfter(); return; }
+      if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
+      const tot = TASKS.reduce((a, t) => a + t.mins, 0);
+      if (tot >= hourCap()) { showWarningToast('الساعة مكتملة (' + toAr(hourCap()) + ' دقيقة)'); return; }
+      if (!(Number(it.mins) > 0)) { showWarningToast('حدد مدة للمهمة الأول (من التقويم أو الإنبوكس)'); return; }
+      const pm = Math.min(60, Number(it.mins));
+      noteOverHour(tot + pm);
+      promoteInboxNow(it.id, pm); saveState(); tlAfter(); showInfoToast('اتنقلت للساعة');
     }
     function tlAfter() { saveState(); tlRender(); if (!calEl().classList.contains('hidden')) calRender(false); }
     function tlSetTime(it, kind) {
