@@ -2907,6 +2907,7 @@
     }
     function saveState() {
       try { trackDateMoves(); } catch (e) {}
+      try { flexRestore(); } catch (e) {}
       pruneCompleted();
       state.trackers = TRACKERS;
       state.trackersLogs = TRACKERS_LOGS;
@@ -4885,6 +4886,8 @@
       c.id = Date.now() + Math.floor(Math.random() * 1000);
       c.dueDate = nd; c.repAnchor = (item.repeat.mode === 'completion') ? nd : anchor;
       delete c.todayRank; delete c.running; delete c.endAt;
+      if (c.flexTime && c.flexBase && c.flexLast === c.dueTime) c.dueTime = c.flexBase;
+      delete c.flexBase; delete c.flexLast; delete c.dayTime;
       noteForNext(c);
       c.remainingSec = (Number(c.mins) || 0) * 60;
       INBOX.push(c);
@@ -5613,7 +5616,7 @@
       return pad2(Math.floor(best / 60)) + ':' + pad2(best % 60);
     }
     // iOS-style wheel time picker with explicit confirm (the native iOS picker auto-fills "now" on open)
-    function openTimePicker(cur, onSave, dateKey, excludeId) {
+    function openTimePicker(cur, onSave, dateKey, excludeId, flexItem) {
       const old = document.getElementById('tp-picker'); if (old) old.remove();
       const src = cur || smartDefaultTime(dateKey, excludeId);
       const [H0, M0] = src.split(':').map(Number);
@@ -5630,6 +5633,7 @@
           ${col('tp-m', Array.from({ length: 60 }, (_, i) => pad2(i)), M, 84, true)}
           ${col('tp-a', ['AM', 'PM'], AP, 84, false)}
         </div>
+        ${flexItem ? `<label style="display:flex; align-items:flex-start; gap:8px; margin:0 14px 10px; font-size:12.5px; font-weight:800; line-height:1.5;"><input type="checkbox" id="tp-flex" ${flexItem.flexTime ? 'checked' : ''} style="width:20px; height:20px; flex-shrink:0; margin-top:1px;"><span>${FLEX_ICON} ميعاد مرن<br><span style="font-weight:700; opacity:.7; font-size:11.5px;">لو فات الميعاد ومابدأتش المهمة، الساعة بتتحرك مع الوقت الحالي (المهمة دي بس).</span></span></label>` : ''}
         <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
           <button type="button" class="timer-btn" id="tp-ok">تم ✓</button>
           <button type="button" class="icon-btn" id="tp-clear">مسح الساعة</button>
@@ -5665,12 +5669,13 @@
       });
       const close = () => ov.remove();
       ov.querySelector('#tp-x').onclick = close; ov.querySelector('#tp-cancel').onclick = close;
-      ov.querySelector('#tp-clear').onclick = () => { close(); onSave(''); };
+      const applyFlex = () => { if (!flexItem) return; const f = ov.querySelector('#tp-flex'); if (f && f.checked) flexItem.flexTime = true; else { delete flexItem.flexTime; delete flexItem.flexBase; delete flexItem.flexLast; } };
+      ov.querySelector('#tp-clear').onclick = () => { applyFlex(); close(); onSave(''); };
       ov.querySelector('#tp-ok').onclick = () => {
         let hh = (idxOf(cols.h) + 1) % 12;
         if (idxOf(cols.a) === 1) hh += 12;
         const mm = idxOf(cols.m);
-        close(); onSave(pad2(hh) + ':' + pad2(mm));
+        applyFlex(); close(); onSave(pad2(hh) + ':' + pad2(mm));
       };
     }
     // ===== قوائم جوه النوت: نقط • / ترقيم 1. / مهام فرعية ☐ (متخزنة كنص عادي في الـ note) =====
@@ -5749,7 +5754,7 @@
     function inboxTimeCtl(item) {
       const has = !!item.dueTime;
       if (!has && !inboxSchedOk(item.sectionId)) return '';
-      return `<button type="button" data-item-time="${item.id}" title="الساعة" dir="ltr" style="border:none; flex-shrink:0; margin:0; font-family:inherit; font-size:12px; font-weight:800; line-height:1; padding:4px 7px; border-radius:9px; background:${has ? 'var(--blue-soft)' : 'var(--item-hover)'}; color:${has ? 'var(--blue)' : 'var(--text-soft)'};">${has ? fmt12(item.dueTime) : '⏰'}</button>`;
+      return `<button type="button" data-item-time="${item.id}" title="الساعة" dir="ltr" style="border:none; flex-shrink:0; margin:0; font-family:inherit; font-size:12px; font-weight:800; line-height:1; padding:4px 7px; border-radius:9px; background:${has ? 'var(--blue-soft)' : 'var(--item-hover)'}; color:${has ? 'var(--blue)' : 'var(--text-soft)'};">${has ? (item.flexTime ? FLEX_ICON + ' ' : '') + fmt12(item.dueTime) : '⏰'}</button>`;
     }
     function inboxDateCtl(item) {
       return `<label style="position:relative; display:inline-flex; flex-shrink:0; margin:0; overflow:hidden; contain:paint; border-radius:7px;" title="تغيير التاريخ"><span style="font-size:9px; line-height:1; padding:2px 4px; border-radius:7px; background:var(--item-hover);">📅</span><input type="date" data-today-date="${item.id}" value="${item.dueDate || ''}" style="position:absolute; left:0; top:0; width:100%; height:100%; min-width:0; max-width:100%; margin:0; padding:0; border:0; opacity:0; font-size:16px; -webkit-appearance:none; appearance:none;"></label>`;
@@ -6180,7 +6185,7 @@
           openTimePicker(item.dueTime || '', v => {
             if (v) item.dueTime = v; else delete item.dueTime;
             saveState(); render(); renderInboxInsideModal();
-          }, item.dueDate, item.id);
+          }, item.dueDate, item.id, item);
         });
       });
       inboxGroupsEl.querySelectorAll('[data-day-pin]').forEach(btn => {
@@ -10843,7 +10848,7 @@
       bindNoteLists(ov);
       ov.querySelectorAll('[data-cd-mins]').forEach(b => { b.onclick = () => { st.mins = Number(b.dataset.cdMins); paint(); }; });
       $('#cd-date').onchange = e => { if (e.target.value) st.key = e.target.value; };
-      $('#cd-time').onclick = () => { try { document.activeElement && document.activeElement.blur(); } catch (er) {} openTimePicker(st.time, v => { st.time = v || ''; paint(); }, st.key, it && it.id); };
+      $('#cd-time').onclick = () => { try { document.activeElement && document.activeElement.blur(); } catch (er) {} openTimePicker(st.time, v => { st.time = v || ''; paint(); }, st.key, it && it.id, it || null); };
       const close = () => { try { document.activeElement && document.activeElement.blur(); } catch (er) {} ov.remove(); };
       const noteVal = () => $('#edit-cal-note-' + (isNew ? 'new' : it.id)).value.trim();
       const commit = () => {
@@ -10905,7 +10910,7 @@
       document.body.appendChild(ov);
       const $ = s => ov.querySelector(s);
       const close = () => ov.remove();
-      $('#cd-time').onclick = () => openTimePicker(r.dayTime.t, v => { r.dayTime = { k, t: v || '' }; saveState(); close(); calRender(false); }, k, r.id);
+      $('#cd-time').onclick = () => openTimePicker(r.dayTime.t, v => { r.dayTime = { k, t: v || '' }; saveState(); close(); calRender(false); }, k, r.id, r);
       $('#cd-notime').onclick = () => { r.dayTime = { k, t: '' }; saveState(); close(); calRender(false); };
       $('#cd-done').onclick = () => {
         if (r.running) { r.remainingSec = r.endAt ? Math.max(0, Math.ceil((r.endAt - Date.now()) / 1000)) : r.remainingSec; r.running = false; r.endAt = null; }
@@ -11091,7 +11096,7 @@
       const paint = () => { $('#tt-time').textContent = st.t ? '⏰ ' + fmt12(st.t) : '⏰ من غير ساعة'; ov.querySelectorAll('[data-tt-m]').forEach(b => b.classList.toggle('is-active', Number(b.dataset.ttM) === st.mins)); };
       paint();
       ov.querySelectorAll('[data-tt-m]').forEach(b => { b.onclick = () => { st.mins = Number(b.dataset.ttM); paint(); }; });
-      $('#tt-time').onclick = () => openTimePicker(st.t, v => { st.t = v || ''; paint(); }, k, it.id);
+      $('#tt-time').onclick = () => openTimePicker(st.t, v => { st.t = v || ''; paint(); }, k, it.id, it);
       $('#tt-clear').onclick = () => { st.t = ''; paint(); };
       const close = () => ov.remove();
       $('#tt-ok').onclick = () => {
@@ -11145,6 +11150,47 @@
     }
 
     document.getElementById('open-cal-btn').addEventListener('click', openCalendar);
+    // ===== ميعاد مرن: المهمة اللي فات ميعادها وماتبدأتش بيتحرك ميعادها مع الوقت الحالي (هي بس) =====
+    const FLEX_ICON = '⏩';
+    // لو المهمة المرنة اتنقلت ليوم تاني: ترجع لميعادها الأصلي
+    function flexRestore() {
+      INBOX.forEach(it => {
+        if (!it.flexTime || !it.flexBase || !it.flexDate) return;
+        if (it.dueDate !== it.flexDate) {
+          if (it.dueTime && it.dueTime === it.flexLast) it.dueTime = it.flexBase;
+          delete it.flexBase; delete it.flexLast; delete it.flexDate;
+        }
+      });
+    }
+    function flexTick() {
+      const n = new Date(), logical = toDateKey(logicalToday());
+      if (toDateKey(n) !== logical) return false;
+      const hm = pad2(n.getHours()) + ':' + pad2(n.getMinutes());
+      let ch = false;
+      INBOX.forEach(it => {
+        if (!it.flexTime || it.dueDate !== logical || !it.dueTime) return;
+        if (it.flexLast !== it.dueTime) it.flexBase = it.dueTime;
+        if ((it.flexBase || it.dueTime) < hm && it.dueTime !== hm) { it.dueTime = hm; it.flexLast = hm; it.flexDate = logical; ch = true; }
+        else if (it.flexLast === undefined) it.flexLast = it.dueTime;
+      });
+      ROUTINE.forEach(it => {
+        if (!it.flexTime || !it.dayTime || it.dayTime.k !== logical || !it.dayTime.t) return;
+        if (it.dayTime.t < hm && !it.doneToday) { it.dayTime = { k: logical, t: hm }; ch = true; }
+      });
+      return ch;
+    }
+    function flexRun() {
+      let ch = false; try { ch = flexTick(); } catch (e) {}
+      if (!ch) return;
+      saveState();
+      const ae = document.activeElement;
+      if (editingInboxId != null || (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) || pickerActive() || calP) return;
+      try { render(); } catch (e) {}
+      try { if (!calEl().classList.contains('hidden')) calRender(false); } catch (e) {}
+    }
+    setInterval(flexRun, 20000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) flexRun(); });
+    setTimeout(flexRun, 1500);
     function calUpdateBtn() {
       const b = document.getElementById('open-cal-btn'); if (!b) return;
       const tk = toDateKey(logicalToday());
