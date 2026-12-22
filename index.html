@@ -5763,6 +5763,36 @@
       return dueBadgeHtml(item); // same day-picker panel as the feather view (no native overlay input)
       return `<label style="position:relative; display:inline-flex; flex-shrink:0; margin:0; overflow:hidden; contain:paint; border-radius:9px;" title="غيّر الميعاد"><span dir="ltr" style="font-size:12px; font-weight:800; line-height:1; padding:4px 7px; border-radius:9px; background:var(--red-soft); color:var(--red);">📅 ${fmtDateEn(parseDateKey(item.dueDate))}</span><input type="date" data-today-date="${item.id}" value="${item.dueDate || ''}" style="position:absolute; left:0; top:0; width:100%; height:100%; min-width:0; max-width:100%; margin:0; padding:0; border:0; opacity:0; font-size:16px; -webkit-appearance:none; appearance:none;"></label>`;
     }
+    // ===== Today/Tomorrow: المهام متقسمة بنفس فولدرات الانبوكس (قابلة للفتح)، والمثبّتة 📌 فوق بره الفولدرات =====
+    const todaySubOpen = {};
+    function todayGrouped() { return todayView === 'today' || todayView === 'tomorrow'; }
+    function todayGroupWrap(items, arr, on) {
+      if (!on) return arr.join('');
+      const pinned = [], groups = new Map();
+      items.forEach((it, i) => {
+        if (dayPinned(it)) { pinned.push(arr[i]); return; }
+        const sid = (INBOX_SECTIONS.find(x => x.id === it.sectionId) || INBOX_SECTIONS[0]).id;
+        if (!groups.has(sid)) groups.set(sid, []);
+        groups.get(sid).push({ it, h: arr[i] });
+      });
+      const busy = [editingInboxId, pickingDayInboxId, movingInboxId, promotingInboxId, delegatingInboxId, swipedInboxId].filter(x => x != null);
+      let out = pinned.join('');
+      INBOX_SECTIONS.forEach(sc => {
+        const g = groups.get(sc.id); if (!g) return;
+        const open = !!todaySubOpen[sc.id] || g.some(x => busy.includes(x.it.id));
+        const mins = g.reduce((a, x) => a + (x.it.light ? 0 : (Number(x.it.mins) || 0)), 0);
+        out += `<div class="today-sub" data-tsub="${sc.id}" style="border:1px solid var(--border); border-radius:14px; margin:6px 0; overflow:hidden;">
+          <div data-today-sub="${sc.id}" style="display:flex; align-items:center; gap:8px; padding:10px 12px; cursor:pointer; background:var(--item-hover);">
+            <span class="color-dot" style="background:${sc.color || '#4f75ff'};"></span>
+            <span style="flex:1; font-weight:800; font-size:14px;">${sc.name}</span>
+            <span class="count-pill">${toAr(g.length)}${mins ? ' · ' + toAr(mins) + ' د' : ''}</span>
+            <span class="group-arrow">${open ? '▼' : '◀'}</span>
+          </div>
+          ${open ? `<div class="today-sub-body" style="padding:4px 6px 6px;">${g.map(x => x.h).join('')}</div>` : ''}
+        </div>`;
+      });
+      return out;
+    }
     function renderInboxGroupsInto(inboxGroupsEl, onlySecId, openMap) {
       if (!inboxGroupsEl) return;
       const isMirror = Boolean(onlySecId);
@@ -5820,7 +5850,7 @@
                 ` : ''}
                 ${(isLV ? (items.length + (lightOtherOpen ? farItems.length : 0)) : items.length) === 0
                   ? (isToday ? (isLV ? `<div class="empty-msg" style="padding:10px;">مفيش مهام ريشة 🪶 — اضغط 🪶 على أي مهمة وهتظهر هنا.</div>` : '') + (isLV ? '' : (todayView === 'overdue' ? `<div class="empty-msg" style="padding:10px;">مفيش مهام متأخرة ✓</div>` : '') + (todayView === 'overdue' ? '' : `<div class="empty-msg" style="padding:10px;">مفيش مهام ليها ${todayView === 'tomorrow' ? 'بكرة' : 'النهارده'} — حدد يوم لأي مهمة في الانبوكس وهتظهر هنا لوحدها.</div>`)) : '<div class="empty-msg" style="padding:10px;">لا توجد مهام في هذا القسم بعد.</div>')
-                  : (isLV && lightOtherOpen ? items.concat(farItems) : items).map((item, idx) => {
+                  : todayGroupWrap(items, (isLV && lightOtherOpen ? items.concat(farItems) : items).map((item, idx) => {
                       const isSwiped = swipedInboxId === item.id;
                       return `${(isLV && lightOtherOpen && idx === items.length) ? lightOtherBtnHtml(farItems.length) : ''}
                         <div class="inbox-item-outer" data-inbox-id="${item.id}">
@@ -5832,7 +5862,7 @@
                             </div>
                             <div class="swipe-content" style="transform: translate3d(${isSwiped ? '164px' : '0px'}, 0, 0);">
                               <div class="unified-top">
-                                ${isLV ? '' : '<span class="drag-handle inbox-task-drag-handle" title="اسحب للترتيب">⋮⋮</span>'}
+                                ${(isLV || (isToday && todayGrouped())) ? '' : '<span class="drag-handle inbox-task-drag-handle" title="اسحب للترتيب">⋮⋮</span>'}
                                 <span class="color-dot color-dot-clickable" style="background:${(isToday ? (INBOX_SECTIONS.find(s => s.id === item.sectionId) || INBOX_SECTIONS[0]) : sec).color || '#4f75ff'};" data-move-sec="${item.id}" title="نقل لقسم آخر"></span>
                                 <div class="task-info" data-edit-inbox="${item.id}" style="cursor:pointer;" title="اضغط لتعديل الاسم أو الوقت">
                                   <span class="task-title">${item.label}</span>
@@ -5893,7 +5923,7 @@
                           ` : ''}
                         </div>
                       `;
-                    }).join('')}
+                    }), isToday && todayGrouped())}
                 ${(isLV && farItems.length && !lightOtherOpen) ? lightOtherBtnHtml(farItems.length) : ''}
               </div>
             ` : ''}
@@ -5907,6 +5937,10 @@
           openMap[id] = !Boolean(openMap[id]);
           renderInboxInsideModal();
         });
+      });
+
+      inboxGroupsEl.querySelectorAll('[data-today-sub]').forEach(h => {
+        h.addEventListener('click', () => { const id = h.dataset.todaySub; todaySubOpen[id] = !todaySubOpen[id]; renderInboxInsideModal(); });
       });
 
       // Live 60fps drag-and-drop for Inbox Partitions
@@ -7091,7 +7125,7 @@
             meta = `🔁 ${escapeHtml(sec ? sec.name : 'Routine')} · ${toAr(it.mins || 0)} د${it.doneToday ? ' · ✓ اتعملت النهارده' : (!repDueOn(it, rKey) ? ' · مش النهارده' : '')}`;
           }
           return `<div class="task-row" style="flex-direction:column; align-items:stretch; gap:6px; padding:10px 12px;">
-            <div style="font-weight:800; font-size:15px;">${escapeHtml(it.label)}</div>
+            <div data-sr-edit="${kind}${it.id}" style="font-weight:800; font-size:15px; cursor:pointer;" title="اضغط لتعديل المهمة">${escapeHtml(it.label)} <span style="font-size:13px; opacity:.6;">✏️</span></div>
             <div class="max-hint">${meta}</div>
             ${it.note ? `<div class="task-note">${escapeHtml(it.note)}</div>` : ''}
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
@@ -7104,6 +7138,25 @@
         };
         resEl.innerHTML = (inb.length ? `<div class="max-hint" style="font-weight:800;">الإنبوكس (${toAr(inb.length)})</div>` + inb.map(it => row('i', it)).join('') : '') +
           (rtn.length ? `<div class="max-hint" style="font-weight:800; margin-top:4px;">الروتين (${toAr(rtn.length)})</div>` + rtn.map(it => row('r', it)).join('') : '');
+        resEl.querySelectorAll('[data-sr-edit]').forEach(b => b.addEventListener('click', () => {
+          const kind = b.dataset.srEdit[0], id = Number(b.dataset.srEdit.slice(1));
+          if (kind === 'r') {
+            const it = ROUTINE.find(x => x.id === id); if (!it) return;
+            close();
+            openRoutineSections[it.sectionId || ROUTINE_SECTIONS[0].id] = true;
+            editingRoutineId = id; render();
+            setTimeout(() => { try { const el = document.querySelector(`[data-edit-routine="${id}"]`); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) {} }, 80);
+            return;
+          }
+          const it = INBOX.find(x => x.id === id); if (!it) return;
+          close();
+          openInboxModal();
+          openSections[it.sectionId || INBOX_SECTIONS[0].id] = true;
+          movingInboxId = null; promotingInboxId = null; swipedInboxId = null; _pendLight = {};
+          editingInboxId = id;
+          renderInboxInsideModal();
+          setTimeout(() => { try { const el = document.querySelector(`#inbox-groups [data-inbox-id="${id}"]`); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) {} }, 80);
+        }));
         resEl.querySelectorAll('[data-sr-hour]').forEach(b => b.addEventListener('click', () => {
           const kind = b.dataset.srHour[0], id = Number(b.dataset.srHour.slice(1));
           if (TASKS.length >= HOUR_MAX_TASKS) { showWarningToast('وصلت للحد الأقصى (' + toAr(HOUR_MAX_TASKS) + ' مهام في الساعة)'); return; }
