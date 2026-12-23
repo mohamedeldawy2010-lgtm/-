@@ -4890,9 +4890,23 @@
       delete c.flexBase; delete c.flexLast; delete c.dayTime;
       noteForNext(c);
       c.remainingSec = (Number(c.mins) || 0) * 60;
-      INBOX.push(c);
+      PENDING_NEXT.push(c);   // النسخة الجاية بتظهر بعد لحظة، عشان تحس إن المهمة اتعملت
+      setTimeout(flushPendingNext, 1500);
       return c;
     }
+    const PENDING_NEXT = [];
+    function flushPendingNext() {
+      if (!PENDING_NEXT.length) return;
+      PENDING_NEXT.splice(0).forEach(c => INBOX.push(c));
+      try { saveState(); } catch (e) {}
+      try { render(); } catch (e) {}
+      try { renderInboxInsideModal(); } catch (e) {}
+      try { const q = document.getElementById('sr-q'); if (q) q.dispatchEvent(new Event('input')); } catch (e) {}
+      try { const cd = document.getElementById('modal-cal'); if (cd && !cd.classList.contains('hidden') && typeof calRender === 'function') calRender(false); } catch (e) {}
+      try { if (document.getElementById('tl-sheet') && typeof tlAfter === 'function') tlAfter(); } catch (e) {}
+    }
+    window.addEventListener('pagehide', () => { try { PENDING_NEXT.splice(0).forEach(c => INBOX.push(c)); saveState(); } catch (e) {} });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { try { if (PENDING_NEXT.length) { PENDING_NEXT.splice(0).forEach(c => INBOX.push(c)); saveState(); } } catch (e) {} } });
 
     function showUndo(task, index, completedId, source) {
       lastRemoved = { task, index, completedId, source: source || 'hour' };
@@ -4917,7 +4931,7 @@
         render();
         return;
       }
-      if (extraId) INBOX = INBOX.filter(x => x.id !== extraId);
+      if (extraId) { INBOX = INBOX.filter(x => x.id !== extraId); for (let i = PENDING_NEXT.length - 1; i >= 0; i--) if (PENDING_NEXT[i].id === extraId) PENDING_NEXT.splice(i, 1); }
       if (source === 'inbox') INBOX.splice(Math.min(index, INBOX.length), 0, task);
       else TASKS.splice(Math.min(index, TASKS.length), 0, { ...task, completing: false });
       COMPLETED = COMPLETED.filter(c => c.logId !== completedId);
