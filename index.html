@@ -5719,12 +5719,13 @@
       root.querySelectorAll('[data-note-chk]').forEach(b => b.addEventListener('click', e => {
         e.stopPropagation();
         const [k, idS, liS] = b.dataset.noteChk.split(':'); const id = Number(idS), li = Number(liS);
-        const it = (k === 'L' ? TASKS : INBOX).find(x => x.id === id); if (!it) return;
+        const it = (k === 'L' ? TASKS : k === 'R' ? ROUTINE : INBOX).find(x => x.id === id); if (!it) return;
         const ls = String(it.note || '').split('\n');
         if (ls[li] && ls[li].startsWith('☐ ')) ls[li] = '☑ ' + ls[li].slice(2);
         else if (ls[li] && ls[li].startsWith('☑ ')) ls[li] = '☐ ' + ls[li].slice(2);
         it.note = ls.join('\n');
-        saveState(); render(); if (k !== 'L') renderInboxInsideModal();
+        if (k === 'R') it.noteDay = repTodayKey();
+        saveState(); render(); if (k === 'I') renderInboxInsideModal();
       }));
     }
     function noteGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, Math.round(window.innerHeight * 0.45)) + 'px'; }
@@ -6773,6 +6774,28 @@
       };
       setTimeout(() => { const inp = ov.querySelector('#rm-mins'); if (inp) inp.focus(); }, 50);
     }
+    function rtnNoteDialog(it) {
+      const old = document.getElementById('rtn-note-dlg'); if (old) old.remove();
+      const ov = document.createElement('div'); ov.className = 'edit-ov'; ov.id = 'rtn-note-dlg';
+      ov.innerHTML = `<div class="edit-ov-box"><div class="promote-box" style="padding:8px 10px; background:var(--item); border-radius:12px; border:1px solid var(--border); margin-top:0;">
+        <input type="text" class="input-field input-name" id="rnd-name" value="${escapeHtml(it.label)}" placeholder="اسم المهمة" style="width:100%;">
+        <textarea class="input-field" id="edit-rnd-note-${it.id}" rows="3" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; box-sizing:border-box; font-weight:400; font-size:14px; padding:7px 10px; resize:vertical; line-height:1.5;">${escapeHtml(it.note || '')}</textarea>
+        ${noteChipsHtml()}
+        <button type="button" class="timer-btn" id="rnd-ok">حفظ</button>
+        <button type="button" class="icon-btn" id="rnd-cancel">إلغاء</button>
+      </div></div>`;
+      document.body.appendChild(ov);
+      bindNoteLists(ov);
+      const close = () => { try { document.activeElement && document.activeElement.blur(); } catch (e) {} ov.remove(); };
+      ov.querySelector('#rnd-cancel').onclick = close;
+      ov.addEventListener('click', e => { if (e.target === ov) close(); });
+      ov.querySelector('#rnd-ok').onclick = () => {
+        const nm = ov.querySelector('#rnd-name').value.trim(); if (nm) it.label = nm;
+        const nv = ov.querySelector('#edit-rnd-note-' + it.id).value.trim();
+        if (nv) it.note = nv; else { delete it.note; delete it.noteDay; }
+        saveState(); close(); render();
+      };
+    }
     function renderRoutineMirror() {
       const box = document.getElementById('routine-mirror');
       if (!box) return;
@@ -6816,11 +6839,18 @@
                   <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3.2 8.4 L6.4 11.6 L12.8 4.4" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 </div>
                 <span class="color-dot" style="background:${secOf(it).color || '#4f75ff'};"></span>
-                <div class="task-info"><span class="task-title">${escapeHtml(it.label)}</span></div>
+                <div class="task-info" data-rmir-edit="${it.id}" style="cursor:pointer;" title="اضغط لتعديل الاسم أو النوت"><span class="task-title">${escapeHtml(it.label)}${it.note ? '' : ' <span style="font-size:11px; opacity:.45;">✏️</span>'}</span></div>
                 <div class="row-meta">${it.repeat ? '<span title="' + repLabel(it.repeat) + '" style="font-size:12px;">🔁</span>' : ''}<button type="button" class="task-dur ${durClass}" data-rmir-dur="${it.id}" data-rmir-mins="${it.id}" title="اضغط لتعديل المدة" style="border:none; cursor:pointer; font-family:inherit;">${formatDuration({ ...it, remainingSec: rSec })}</button></div>
-              </div></div></div></div>`; }).join('')}
+              </div>${it.note ? `<div class="task-note" style="padding-right:34px;">${noteHtml(it, 'R')}</div>` : ''}</div></div></div>`; }).join('')}
         </div>` : ''}
       </div>`;
+      bindNoteLists(box);
+      box.querySelectorAll('[data-rmir-edit]').forEach(el => el.addEventListener('click', e => {
+        e.stopPropagation();
+        const it = ROUTINE.find(x => x.id === Number(el.dataset.rmirEdit)); if (!it) return;
+        if (rmirSwiped === it.id) { rmirSwiped = null; renderRoutineMirror(); return; }
+        rtnNoteDialog(it);
+      }));
       box.querySelector('[data-rmir-toggle]').addEventListener('click', () => { routineMirrorOpen = !routineMirrorOpen; renderRoutineMirror(); });
       box.querySelectorAll('[data-rmir-view]').forEach(b => b.addEventListener('click', e => {
         e.stopPropagation(); routineMirrorOpen = (rmirView === b.dataset.rmirView && routineMirrorOpen) ? false : true; rmirView = b.dataset.rmirView; renderRoutineMirror();
@@ -6925,6 +6955,12 @@
     // Routine items repeating "after completion": if the due date was missed, skip it and move to the next occurrence (no overdue).
     function rtnRollForward() {
       const today = repTodayKey(); let ch = false;
+      ROUTINE.forEach(it => {   // مربعات النوت (☑) بترجع ☐ كل يوم جديد
+        if (it.note && it.noteDay && it.noteDay !== today) {
+          it.note = String(it.note).split('\n').map(l => l.startsWith('☑ ') ? '☐ ' + l.slice(2) : l).join('\n');
+          delete it.noteDay; ch = true;
+        }
+      });
       ROUTINE.forEach(it => {
         if (it.repeat && it.repeat.mode === 'completion' && it.nextDue && it.nextDue < today && !it.doneToday) {
           let k = it.nextDue, guard = 0;
@@ -7158,7 +7194,7 @@
             const it = ROUTINE.find(x => x.id === id); if (!it) return;
             close();
             openRoutineSections[it.sectionId || ROUTINE_SECTIONS[0].id] = true;
-            editingRoutineId = id; render();
+            editingRoutineId = id; if (typeof switchTab === 'function') switchTab('routine'); else render();
             setTimeout(() => { try { const el = document.querySelector(`[data-edit-routine="${id}"]`); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) {} }, 80);
             return;
           }
@@ -7990,6 +8026,7 @@
                                   </div>
                                 </div>
                               </div>
+                              ${item.note ? `<div class="task-note" style="padding-right:34px;">${noteHtml(item, 'R')}</div>` : ''}
                             </div>
                           </div>
                           ${movingRoutineId === item.id ? `
@@ -8010,6 +8047,8 @@
                               <select id="edit-rtn-sec-${item.id}" class="input-field" style="padding:8px 10px; font-size:16px; font-weight:700;">
                                 ${ROUTINE_SECTIONS.map(s => `<option value="${s.id}" ${s.id === (item.sectionId || ROUTINE_SECTIONS[0].id) ? 'selected' : ''}>${s.name}</option>`).join('')}
                               </select>
+                              <textarea class="input-field" id="edit-rtn-note-${item.id}" rows="2" placeholder="نوت / ملاحظة (اختياري)..." style="width:100%; box-sizing:border-box; font-weight:400; font-size:14px; padding:7px 10px; resize:vertical; line-height:1.5;">${escapeHtml(item.note || '')}</textarea>
+                              ${noteChipsHtml()}
                               <button type="button" class="keep-chip ${item.repeat ? 'is-active' : ''}" data-rtn-rep="${item.id}">🔁 ${item.repeat ? repLabel(item.repeat) : 'تكرار'}</button>
                               <button type="button" class="timer-btn" data-save-rtn="${item.id}">حفظ</button>
                               <button type="button" class="icon-btn" data-cancel-rtn="1">إلغاء</button>
@@ -8024,6 +8063,7 @@
           </div>
         `;
       }).join('');
+      bindNoteLists(routineListEl);
       routineListEl.querySelectorAll('[data-rsec-pin2]').forEach(b => b.addEventListener('click', e => {
         e.stopPropagation();
         const sec = ROUTINE_SECTIONS.find(x => x.id === b.dataset.rsecPin2);
@@ -8779,6 +8819,8 @@
             item.sectionId = secInp.value;
             openRoutineSections[secInp.value] = true;
           }
+          const noteInp = document.getElementById(`edit-rtn-note-${id}`);
+          if (noteInp) { const nv = noteInp.value.trim(); if (nv) item.note = nv; else { delete item.note; delete item.noteDay; } }
           editingRoutineId = null;
           render();
         });
