@@ -6745,7 +6745,7 @@
       if (!item) return;
       const mins = Math.min(60, item.mins);
       noteOverHour(totalTasksMins + mins);
-      TASKS.push({ id: Date.now() + Math.floor(Math.random() * 1000), label: item.label, mins, color: nextDistinctColor(), remainingSec: mins * 60, running: false, endAt: null, completing: false });
+      TASKS.push({ id: Date.now() + Math.floor(Math.random() * 1000), label: item.label, mins, color: nextDistinctColor(), remainingSec: mins * 60, running: false, endAt: null, completing: false, ...(item.note ? { note: item.note } : {}), fromRoutine: item.id });
       item.hourDay = repTodayKey();
       showInfoToast('اتنقلت للساعة');
       render();
@@ -7805,7 +7805,7 @@
                 <div class="swipe-wrap ${t.completing ? 'is-completing' : ''}" style="${prioBorder}" data-task-id="${t.id}">
                   <div class="swipe-actions">
                     <button type="button" class="icon-btn" data-live-day="${t.id}" title="تغيير اليوم (يرجع للـ Inbox)">📅</button>
-                    <button type="button" class="icon-btn" data-to-inbox="${t.id}" title="تحويل للـ Inbox">للـ Inbox</button>
+                    <button type="button" class="icon-btn" data-to-inbox="${t.id}" title="${(t.fromRoutine && ROUTINE.some(r => r.id === t.fromRoutine)) ? 'رجوع للروتين' : 'تحويل للـ Inbox'}">${(t.fromRoutine && ROUTINE.some(r => r.id === t.fromRoutine)) ? 'للروتين' : 'للـ Inbox'}</button>
                     <button type="button" class="icon-btn del" data-del-live="${t.id}" title="حذف">×</button>
                   </div>
                   <div class="swipe-content" style="transform: translate3d(${isSwiped ? '176px' : '0px'}, 0, 0);">
@@ -8433,6 +8433,15 @@
           e.stopPropagation();
           const id = Number(btn.dataset.toInbox);
           swipedTaskId = null;
+          const tk = TASKS.find(x => x.id === id);
+          const rIt = tk && tk.fromRoutine ? ROUTINE.find(r => r.id === tk.fromRoutine) : null;
+          if (rIt) {   // جاية من الروتين → ترجع للروتين زي ما كانت (بالنوت)
+            TASKS.splice(TASKS.indexOf(tk), 1);
+            delete rIt.hourDay;
+            if (tk.note) rIt.note = tk.note; else if (!rIt.note) delete rIt.note;
+            saveState(); showInfoToast('رجعت للروتين'); render();
+            return;
+          }
           movingLiveToInboxId = (movingLiveToInboxId === id) ? null : id;
           render();
         });
@@ -8777,7 +8786,9 @@
             remainingSec: mins * 60,
             running: false,
             endAt: null,
-            completing: false
+            completing: false,
+            ...(item.note ? { note: item.note } : {}),
+            fromRoutine: item.id
           });
           item.hourDay = repTodayKey();
           switchTab('live');
