@@ -91,6 +91,7 @@
     * { box-sizing: border-box; }
     html, body {
       overflow-x: hidden;
+      overflow-x: clip;
       max-width: 100%;
     }
     body {
@@ -114,6 +115,10 @@
 
     /* Top Navigation Tabs */
     .tabs-bar {
+      position: sticky;
+      top: calc(env(safe-area-inset-top, 0px) + 6px);
+      z-index: 40;
+      isolation: isolate;
       display: flex;
       gap: 6px;
       background: var(--card);
@@ -121,6 +126,14 @@
       border-radius: 18px;
       padding: 5px;
       box-shadow: var(--card-shadow);
+    }
+    .tabs-bar::before {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      inset: calc(-1 * (env(safe-area-inset-top, 0px) + 16px)) -20px -8px -20px;
+      background: var(--bg);
+      pointer-events: none;
     }
     .tab-btn {
       flex: 1;
